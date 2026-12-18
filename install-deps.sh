@@ -1,67 +1,94 @@
 #!/usr/bin/env bash
-# Install build dependencies with pacman, dnf, or apt (nala also works).
-# Run it wherever you build: your host, a distrobox, or your own container.
+# Check for, and install, everything the build-*.sh scripts need, with
+# pacman, dnf or apt. Run it wherever you build: your host, a distrobox, or
+# your own container. Safe to re-run: anything already present is skipped.
+#
+# Usage:  ./install-deps.sh [linux] [windows]    (no arguments = linux)
+#   linux    WebKitGTK, GStreamer and the Tauri CLI: for ./build-linux.sh,
+#            ./build-arch.sh and development builds.
+#   windows  clang/lld/llvm, the Windows Rust target and cargo-xwin: for
+#            ./build-windows.sh.
 set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+source ./build-common.sh
 
-project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-qt_version=6.8.3
-qt_root="$project_root/.tools/qt"
-qt_dir="$qt_root/$qt_version/gcc_64"
+platforms=("$@")
+((${#platforms[@]})) || platforms=(linux)
 
-if [[ "$(uname -s)" != Linux ]]; then
-  printf '%s\n' 'This installer supports Linux only.' >&2
-  exit 1
-fi
-if (( EUID == 0 )); then
-  printf '%s\n' 'Run this script as your normal user; it will request sudo for system packages.' >&2
-  exit 1
-fi
+(( EUID != 0 )) || fail "Run this as your normal user; it asks for sudo when it installs packages."
 
-if command -v pacman >/dev/null 2>&1; then
-  manager=pacman
-  sudo pacman -Syu --needed base-devel cmake curl file mesa pkgconf python qt6-base qt6-webengine qt6-wayland
-elif command -v dnf >/dev/null 2>&1; then
-  manager=dnf
-  sudo dnf install -y gcc-c++ make cmake curl file binutils mesa-libGL-devel pkgconf-pkg-config \
-    python3 qt6-qtbase-devel qt6-qtwebengine-devel qt6-qtwayland-devel
-elif command -v nala >/dev/null 2>&1 || command -v apt-get >/dev/null 2>&1; then
-  if command -v nala >/dev/null 2>&1; then
-    manager=nala
-  else
-    manager=apt-get
+# Package names for one "need" on one distro family.
+# Needs not listed here (clang, lld, llvm) have the same name everywhere.
+pkgs_for() {
+  case "$1:$2" in
+    arch:linux-libs)   echo "base-devel curl wget file openssl webkit2gtk-4.1 librsvg xdotool gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav" ;;
+    debian:linux-libs) echo "build-essential pkg-config curl wget file libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav" ;;
+    fedora:linux-libs) echo "gcc gcc-c++ make pkgconf-pkg-config curl wget file openssl-devel webkit2gtk4.1-devel librsvg2-devel libxdo-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav" ;;
+    *)                 echo "$2" ;;
+  esac
+}
+
+# pkg_install <need>...  ->  installs those needs with this distro's package manager.
+pkg_install() {
+  local fam pkgs=() n
+  fam=$(distro_family)
+  for n in "$@"; do
+    # shellcheck disable=SC2207  # package lists are plain space-separated words
+    pkgs+=($(pkgs_for "${fam/unknown/arch}" "$n"))
+  done
+  say "Installing: ${pkgs[*]}"
+  case "$fam" in
+    arch)   sudo pacman -S --needed "${pkgs[@]}" ;;
+    debian) sudo apt-get update && sudo apt-get install "${pkgs[@]}" ;;
+    fedora) sudo dnf install "${pkgs[@]}" ;;
+    *)      fail "Unknown distro. Install these with your package manager (Arch names; see https://v2.tauri.app/start/prerequisites/): ${pkgs[*]}" ;;
+  esac
+}
+
+# ================================================================ every platform
+command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs, then re-run."
+
+setup_linux() {
+  say "Checking Linux build dependencies…"
+  # GStreamer's plugins play the audio and video inside WebKitGTK.
+  if ! pkg-config --exists webkit2gtk-4.1 2>/dev/null || ! command -v gst-inspect-1.0 >/dev/null \
+     || ! gst-inspect-1.0 matroskademux >/dev/null 2>&1; then
+    pkg_install linux-libs
   fi
-  sudo "$manager" update
-  sudo "$manager" install -y build-essential cmake curl file libgl1-mesa-dev pkg-config \
-    python3 python3-venv qt6-base-dev qt6-webengine-dev qt6-wayland-dev
-else
-  printf '%s\n' 'No supported package manager found (pacman, dnf, nala, apt-get).' >&2
-  exit 1
-fi
+  if ! cargo tauri --version >/dev/null 2>&1; then
+    say "Installing the Tauri CLI…"
+    cargo install tauri-cli --version "^2" --locked
+  fi
+}
 
-# Prefer the distribution's Qt when it satisfies CMakeLists.txt's minimum.
-system_qt="$(pkg-config --modversion Qt6WebEngineWidgets 2>/dev/null || true)"
-if [[ -n "$system_qt" ]] && [[ "$(printf '%s\n' 6.8 "$system_qt" | sort -V | head -n 1)" == 6.8 ]]; then
-  if [[ "$manager" == pacman ]]; then build_target=arch; else build_target=appimage; fi
-  printf '\n%s installed Qt %s. Build with:\n  ./build.sh %s\n' \
-    "$manager" "$system_qt" "$build_target"
-  exit 0
-fi
+setup_windows() {
+  say "Checking Windows build dependencies…"
+  local missing=()
+  command -v clang    >/dev/null || missing+=(clang)
+  command -v lld-link >/dev/null || missing+=(lld)
+  command -v llvm-rc  >/dev/null || missing+=(llvm)
+  ((${#missing[@]} == 0)) || pkg_install "${missing[@]}"
 
-if [[ "$(uname -m)" != x86_64 ]]; then
-  printf 'System Qt %s is below 6.8; automatic Qt installation currently requires x86_64.\n' "${system_qt:-unknown}" >&2
-  exit 1
-fi
+  if command -v rustup >/dev/null; then
+    rustup target list --installed | grep -qx x86_64-pc-windows-msvc \
+      || { say "Adding Rust target x86_64-pc-windows-msvc…"; rustup target add x86_64-pc-windows-msvc; }
+  else
+    fail "The Windows build needs rustup (https://rustup.rs) to add the x86_64-pc-windows-msvc target."
+  fi
+  if ! cargo xwin --version >/dev/null 2>&1; then
+    say "Installing cargo-xwin…"
+    cargo install --locked cargo-xwin
+  fi
+  if ! cargo tauri --version >/dev/null 2>&1; then
+    say "Installing the Tauri CLI…"
+    cargo install tauri-cli --version "^2" --locked
+  fi
+}
 
-# Older distributions, including Ubuntu 24.04, need newer Qt than their repos.
-venv="$project_root/.tools/aqt-venv"
-python3 -m venv "$venv"
-"$venv/bin/python" -m pip install --upgrade pip aqtinstall
-if [[ ! -f "$qt_dir/lib/cmake/Qt6WebEngineWidgets/Qt6WebEngineWidgetsConfig.cmake" ]]; then
-  "$venv/bin/aqt" install-qt linux desktop "$qt_version" linux_gcc_64 \
-    -O "$qt_root" -m qtwebengine qtwebchannel qtpositioning
-fi
-if [[ ! -f "$qt_dir/lib/cmake/Qt6WebEngineWidgets/Qt6WebEngineWidgetsConfig.cmake" ]]; then
-  printf '%s\n' 'Qt WebEngineWidgets was not installed successfully.' >&2
-  exit 1
-fi
-printf '\nLocal Qt %s installed. Build with:\n  ./build.sh appimage\n' "$qt_version"
+for p in "${platforms[@]}"; do
+  case "$p" in
+    linux|windows) "setup_$p" ;;
+    *) fail "Unknown platform '$p'. Use: linux, windows" ;;
+  esac
+done
+say "All set. Build with ./build-linux.sh, ./build-arch.sh, ./build-windows.sh or ./build-all.sh"

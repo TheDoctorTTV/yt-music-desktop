@@ -1,6 +1,32 @@
 # Changelog
 
-## 1.2.0 — 2026-10-09
+Each `## [<version>]` section becomes the notes of the GitHub release tagged
+`v<version>` (.github/workflows/release.yml). Collect changes under
+`[Unreleased]`; at release time rename it to the version and date, and add a
+new empty `[Unreleased]` above it.
+
+## [Unreleased]
+
+### Changed
+- Rewritten in Rust with Tauri. The app now uses the system web view:
+  WebKitGTK on Linux, WebView2 on Windows, instead of bundled Chromium.
+- The AppImage is built in a Debian 13 container and needs glibc 2.41 or newer.
+- Builds use `./build-linux.sh`, `./build-arch.sh` and `./build-windows.sh`;
+  `./install-deps.sh` installs dependencies with pacman, dnf or apt.
+- The profile moved to `~/.local/share/net.thedoctorttv.ytmusicdesktop/`. Sign in again after updating.
+- App → Graphics diagnostics opens `webkit://gpu` (Linux) or `edge://gpu` (Windows).
+
+### Added
+- Windows build: a single portable `.exe`.
+- GitHub Actions release workflow: AppImage, Arch package and Windows `.exe`
+  on every `v*` tag, with this changelog as the release notes.
+- Discord Rich Presence also finds the Flatpak and Snap Discord clients.
+
+### Removed
+- Qt, CMake and the Qt AppImage build scripts.
+- The connection-error message in the status bar; the web view shows its own error page.
+
+## [1.2.0] - 2026-10-09
 
 - Add optional Discord Rich Presence with an off-by-default switch in YouTube
   Music's General settings. The choice is saved in the local app profile.
@@ -12,7 +38,7 @@
 - Clear the presence when playback stops, the switch is turned off, or the app
   exits. Connect through Discord's local IPC without a bot or account login.
 
-## 1.1.0 — 2026-10-01
+## [1.1.0] - 2026-10-01
 
 - Add a lyrics panel with automatic fallback and a choice of LRCLIB, SimpMusic,
   KuGou, Lyrics.ovh, Genius, or YouTube Music.
@@ -26,7 +52,7 @@
 - Add optional `--debug` logging and a local development run script. Show lyrics
   source and timing diagnostics in the panel only when debug mode is enabled.
 
-## 1.0.0 — 2026-09-10
+## [1.0.0] - 2026-09-10
 
 First stable Qt release. This is the cumulative release changelog from the
 `v0.2.0` Git tag to 1.0.0, including changes made during the intervening beta work.
@@ -114,3 +140,8 @@ First stable Qt release. This is the cumulative release changelog from the
 - Hardware-accelerated rendering was observed on NVIDIA/Wayland. The tested Qt
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
+
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v1.2...HEAD
+[1.2.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.2
+[1.1.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.1
+[1.0.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.0

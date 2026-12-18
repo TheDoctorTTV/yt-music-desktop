@@ -1,48 +1,30 @@
-# Releasing 1.2.0 and publishing to AUR
+# Releasing and publishing to AUR
+
+GitHub releases are built by `.github/workflows/release.yml` when you push a
+`v<version>` tag: the AppImage, the Arch package and the Windows `.exe`, with
+the matching CHANGELOG.md section as the notes. The steps are in Docs.md,
+"Releases".
 
 AUR stores build recipes, **not** the `.pkg.tar.zst` binary. Users download the
-source for a fixed release tag and build it against their system Qt packages.
+source for a fixed release tag and build it against their system WebKitGTK.
 `packaging/arch/PKGBUILD` is for local snapshots; the separate AUR template in
 `packaging/aur/PKGBUILD.in` downloads the public GitHub tag and verifies its SHA-256.
 
 ## Before tagging
 
-- Review and commit the release changes, including `CHANGELOG.md`.
 - The project currently has no declared license. Choose the project's license,
   add its LICENSE file, and update both Arch recipes before publication. Do not
-  label it MIT/GPL/etc. without choosing those terms. If a license file must be
-  installed, include it in the local source snapshot and CMake install rules.
-- Confirm `CMakeLists.txt` and `packaging/arch/PKGBUILD` both say `1.2.0`.
-- Build the Arch package with `./build.sh arch` on Arch. Build the release
-  AppImage with `./build.sh appimage` inside an older distrobox (e.g. Ubuntu
-  22.04) so it runs on older distros. See Docs.md.
-
-## Publish the source release
-
-After committing the release changes on your intended release branch:
-
-```sh
-git push
-git tag -a v1.2.0 -m "Release 1.2.0"
-git push origin v1.2.0
-```
-
-Create a GitHub release for `v1.2.0`, use the 1.2.0 entry from `CHANGELOG.md` as
-its release notes, and attach:
-
-- `dist/qt/youtube-music-desktop.AppImage`
-- `dist/arch/yt-music-desktop-1.2.0-1-x86_64.pkg.tar.zst`
-
-The tag must include the new Qt source and CMake files. Merely committing them
-locally does not make them downloadable. Do not move a published tag to a
-new commit; publish a new version for source changes.
+  label it MIT/GPL/etc. without choosing those terms.
+- Commit `src-tauri/Cargo.lock`: the AUR recipe builds with `--locked`.
+- Do not move a published tag to a new commit; publish a new version for
+  source changes. A tag push uses the workflow file in the tagged commit.
 
 ## Prepare AUR files
 
 Once the public tag exists, run from this project:
 
 ```sh
-./scripts/prepare_aur.sh
+./prepare-aur.sh
 ```
 
 This downloads the real tagged archive, computes its checksum, and generates:
@@ -89,7 +71,7 @@ cp /home/thedoctorttv/Documents/GitHub/yt-music-desktop/dist/aur/PKGBUILD \
    "$HOME/yt-music-desktop-aur/"
 cd "$HOME/yt-music-desktop-aur"
 git add PKGBUILD .SRCINFO
-git commit -m "Release: yt-music-desktop 1.2.0"
+git commit -m "Release: yt-music-desktop <version>"
 git push -u origin master
 ```
 

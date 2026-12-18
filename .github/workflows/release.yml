@@ -1,0 +1,253 @@
+# Builds the Linux AppImage, the native Arch package and the Windows .exe.
+#
+#   Push a tag  v<version>  -> builds, then publishes a GitHub release with
+#                              CHANGELOG.md's "## [<version>]" section as notes.
+#   "Run workflow" button    -> builds only; files are attached to the run as
+#                              artifacts, no release is made (a test build).
+#
+#   checks ─┬─► appimage (debian:13 container)     ─┐
+#           ├─► arch     (archlinux container)      ├─► publish (tags only)
+#           └─► windows  (debian:13 container)     ─┘
+#
+# Pre-release or latest comes from `prerelease` under [package.metadata] in
+# src-tauri/Cargo.toml. Details: Docs.md, "Releases".
+#
+# Caches (Rust builds, cargo-xwin's Microsoft download) are restored on every
+# run but only saved on main: a tag run's cache can't be read by the next tag
+# (GitHub scopes caches to their ref, plus the default branch).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create releases and upload their files
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IS_TAG: ${{ github.ref_type == 'tag' }}
+
+jobs:
+  # ---------------------------------------------------------------- checks
+  # Seconds, before any long build: version, pre-release flag, release notes.
+  checks:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version, pre-release flag and release notes
+        id: meta
+        run: |
+          meta=$(cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml)
+          version=$(jq -r '.packages[0].version' <<<"$meta")
+          # No -r: a quoted "true" stays quoted and is refused below; it must be a TOML boolean.
+          prerelease=$(jq '.packages[0].metadata.prerelease' <<<"$meta")
+          echo "Version: $version, prerelease: $prerelease"
+
+          case "$prerelease" in
+            true|false) ;;
+            *) echo "::error file=src-tauri/Cargo.toml::Set 'prerelease = true' or 'prerelease = false' under [package.metadata] (got: $prerelease)"; exit 1 ;;
+          esac
+
+          if [[ "$IS_TAG" == true && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match Cargo.toml version $version (expected v$version)"
+            exit 1
+          fi
+
+          # Lines after "## [<version>]" up to the next "## [" heading or the
+          # link references at the bottom, with blank lines trimmed at both ends.
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+            found { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' | tac | sed -e '/./,$!d' | tac > release-notes.md
+
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            msg="CHANGELOG.md has no notes under '## [$version]'"
+            if [[ "$IS_TAG" == true ]]; then echo "::error file=CHANGELOG.md::$msg"; exit 1; fi
+            echo "::warning file=CHANGELOG.md::$msg (a tag push would fail here)"
+          fi
+
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  # ---------------------------------------------------------------- AppImage
+  # Debian 13: the AppImage bundles the builder's WebKitGTK, GTK and GStreamer,
+  # and older ones failed on NVIDIA + Wayland in the smartplugs project. Runs
+  # on distros with glibc 2.41 or newer.
+  appimage:
+    needs: checks
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 90
+    steps:
+      # Before checkout: the container starts with almost nothing.
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git curl wget file xz-utils zstd \
+            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}   # see "Caches" at the top
+
+      - name: Build the AppImage
+        run: ./build-linux.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------- Arch
+  # Built against Arch's own WebKitGTK, like a user's makepkg would. makepkg
+  # refuses to run as root, so the build runs as a "builder" user.
+  arch:
+    needs: checks
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 90
+    steps:
+      - name: Install system packages
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git rust webkit2gtk-4.1 gtk3 librsvg xdotool \
+            gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
+          useradd -m builder
+
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}   # see "Caches" at the top
+
+      - name: Build the Arch package
+        run: |
+          chown -R builder: "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE' && ./build-arch.sh"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------- Windows
+  # Cross-built with cargo-xwin. The .exe doesn't depend on the build
+  # machine's libraries; Debian 13 is used to match the AppImage job.
+  windows:
+    needs: checks
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 90
+    steps:
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git curl file build-essential pkg-config clang lld llvm
+          # cargo-xwin calls these by their plain names; Debian may only ship
+          # them as /usr/lib/llvm-<n>/bin/<tool>.
+          for t in lld-link llvm-rc llvm-lib; do
+            command -v "$t" >/dev/null && continue
+            src=$(ls /usr/lib/llvm-*/bin/"$t" 2>/dev/null | sort -V | tail -1)
+            [[ -n "$src" ]] && ln -s "$src" "/usr/local/bin/$t"
+          done
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
+            --target x86_64-pc-windows-msvc
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2,cargo-xwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}   # see "Caches" at the top
+
+      # cargo-xwin downloads Microsoft's C runtime and Windows SDK headers
+      # (a few hundred MB) on first use. Kept between runs instead, in the
+      # workspace: runner.temp is a host path inside container jobs.
+      # Bump v1 to force a fresh download.
+      - uses: actions/cache/restore@v4
+        id: xwin-cache
+        with:
+          path: .xwin-cache
+          key: xwin-debian13-v1
+
+      - name: Build Windows
+        run: XWIN_CACHE_DIR="$PWD/.xwin-cache" ./build-windows.sh
+
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.xwin-cache.outputs.cache-hit != 'true'
+        with:
+          path: .xwin-cache
+          key: xwin-debian13-v1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------- publish
+  # Tags only. A manual run stops after the builds: its files are the
+  # "appimage", "arch" and "windows" artifacts on the run's page.
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [checks, appimage, arch, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List files
+        run: ls -lh dist/
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.checks.outputs.prerelease }}
+        run: |
+          if [[ "$PRERELEASE" == true ]]; then flag=--prerelease; else flag=--latest; fi
+          mv dist/release-notes.md .
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md "$flag"

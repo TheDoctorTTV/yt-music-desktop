@@ -53,6 +53,8 @@
     discordEnabled,
     lyricsSource: document.querySelector('#ytmd-lyrics-source')?.value || 'auto',
     lyricsOpen: !!lyricsTab?.getClientRects?.().length ||
-      !!document.querySelector('#ytmd-standalone-panel[data-open]')
+      !!document.querySelector('#ytmd-standalone-panel[data-open]'),
+    // Set by shortcuts.js on Ctrl+Q.
+    quit: globalThis.__ytmdQuitRequested === true
   };
 })()

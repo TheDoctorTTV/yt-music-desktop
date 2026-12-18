@@ -3,7 +3,7 @@
 import base64, io, os, pathlib, re, struct, subprocess, sys, tempfile, time, wave
 from urllib.parse import unquote, urlparse
 binary = pathlib.Path(sys.argv[1]).resolve()
-with tempfile.TemporaryDirectory(prefix='ytmusic-qt-test-') as root:
+with tempfile.TemporaryDirectory(prefix='ytmusic-test-') as root:
     root = pathlib.Path(root)
     wav = io.BytesIO()
     with wave.open(wav, 'wb') as out:
@@ -17,7 +17,7 @@ let title='Fixture'; document.querySelector('#movie_player').getVideoData=()=>({
 function setTrack(t) { title=t; navigator.mediaSession.metadata=new MediaMetadata({title:t,artist:'Test Artist',artwork:[{src:'https://lh3.googleusercontent.com/ytmusic-missing-artwork-test=w60-h60'}]}); }
 setTrack(title);
 </script>''')
-    env = dict(os.environ, QT_QPA_PLATFORM='wayland', NO_AT_BRIDGE='1', XDG_DATA_HOME=str(root/'data'), XDG_CACHE_HOME=str(root/'cache'), XDG_CONFIG_HOME=str(root/'config'))
+    env = dict(os.environ, NO_AT_BRIDGE='1', XDG_DATA_HOME=str(root/'data'), XDG_CACHE_HOME=str(root/'cache'), XDG_CONFIG_HOME=str(root/'config'))
     with (root/'app.log').open('w+') as log:
         proc = subprocess.Popen([str(binary), '--test-page', str(fixture)], env=env, stdout=log, stderr=log)
         def call(method, *args):
@@ -57,10 +57,7 @@ setTrack(title);
             assert bus_names.count('org.mpris.MediaPlayer2.') == 1, bus_names
             call('org.mpris.MediaPlayer2.Quit'); proc.wait(timeout=10)
             assert proc.returncode == 0
-            log.flush(); log.seek(0)
-            errors = re.findall(r'^.*(?:Failed to load client buffer integration|Failed to create (?:a )?(?:QRhi|RHI)|no QRhi|no rhi|Failed to create temporary context).*$' , log.read(), re.MULTILINE)
-            assert not errors, 'Qt rendering failed despite functioning MPRIS:\n' + '\n'.join(errors)
-            print('PASS: MPRIS controls, artwork, single player, clean exit, no Qt rendering errors')
+            print('PASS: MPRIS controls, artwork, single player (no duplicate from WebKit), clean exit')
         finally:
             if proc.poll() is None: proc.terminate(); proc.wait(timeout=10)
             log.seek(0); print(log.read())

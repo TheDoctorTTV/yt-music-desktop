@@ -1,29 +1,36 @@
-# Release-source recipe. Generate PKGBUILD and .SRCINFO with scripts/prepare_aur.sh.
+# Release-source recipe. Generate PKGBUILD and .SRCINFO with ./prepare-aur.sh.
 pkgname=yt-music-desktop
-pkgver=@VERSION@
+pkgver=@PKGVER@
+_tag=@TAG@
 pkgrel=1
-pkgdesc='YouTube Music desktop player with Qt WebEngine and native MPRIS artwork'
+pkgdesc='Unofficial YouTube Music desktop app with media controls, synced lyrics and Discord Rich Presence'
 arch=('x86_64')
 url='https://github.com/TheDoctorTTV/yt-music-desktop'
 # Set license metadata when the upstream project declares its license.
-depends=('glibc' 'gcc-libs' 'qt6-base>=6.8' 'qt6-webengine>=6.8' 'qt6-wayland>=6.8')
-makedepends=('cmake')
+depends=('webkit2gtk-4.1' 'gtk3' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav')
+makedepends=('cargo')
 # The local package uses this name, which is also occupied on AUR.
 conflicts=('youtube-music-desktop')
 replaces=('youtube-music-desktop=0.4.0-1' 'youtube-music-desktop=1.0.0-1')
-options=('!debug')
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+options=('!debug' '!lto')
+source=("${pkgname}-${_tag}.tar.gz::${url}/archive/refs/tags/v${_tag}.tar.gz")
 sha256sums=('@SHA256@')
 
+prepare() {
+  cd "$srcdir/yt-music-desktop-$_tag/src-tauri"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
 build() {
-  cmake -S "$srcdir/yt-music-desktop-$pkgver" -B "$srcdir/build" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX=/usr \
-    -DCMAKE_INSTALL_LIBDIR=lib \
-    -DBUILD_TESTING=OFF
-  cmake --build "$srcdir/build"
+  cd "$srcdir/yt-music-desktop-$_tag/src-tauri"
+  cargo build --frozen --release --features tauri/custom-protocol
 }
 
 package() {
-  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  cd "$srcdir/yt-music-desktop-$_tag"
+  install -Dm755 src-tauri/target/release/youtube-music-desktop "$pkgdir/usr/bin/youtube-music-desktop"
+  install -Dm644 packaging/net.thedoctorttv.ytmusicdesktop.desktop \
+    "$pkgdir/usr/share/applications/net.thedoctorttv.ytmusicdesktop.desktop"
+  install -Dm644 icons/youtubemusic.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/net.thedoctorttv.ytmusicdesktop.png"
 }
