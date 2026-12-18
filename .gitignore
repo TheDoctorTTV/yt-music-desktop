@@ -3,4 +3,3 @@ dist/
 node_modules/
 
 build/
-.build-appimage-ubuntu2204/

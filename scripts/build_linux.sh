@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Build an AppImage against the libraries of whatever system runs this script.
+# The result runs on systems with the same or newer glibc than the build system.
 set -euo pipefail
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
@@ -47,7 +49,7 @@ else
   export EXTRA_PLATFORM_PLUGINS='libqwayland-egl.so;libqwayland-generic.so'
 fi
 # Build to a separate file: never overwrite a currently mounted AppImage in place.
-appimage_basename="${APPIMAGE_BASENAME:-youtube-music-desktop.local}"
+appimage_basename="${APPIMAGE_BASENAME:-youtube-music-desktop}"
 export OUTPUT="$project_root/dist/qt/$appimage_basename.next.AppImage"
 "$tool_dir/linuxdeploy-x86_64.AppImage" --appdir "$appdir"
 # A music player does not use serial GPS receivers. Exclude the optional NMEA
@@ -82,9 +84,12 @@ mkdir -p "$wayland_graphics"
 cp -a "$qt_plugins/wayland-graphics-integration-client/." "$wayland_graphics/"
 "$tool_dir/linuxdeploy-x86_64.AppImage" --appdir "$appdir" \
   --deploy-deps-only "$wayland_graphics" --output appimage
-if [[ "${CHECK_APPIMAGE_BASELINE:-0}" == 1 ]]; then
-  "$project_root/scripts/check_appimage_baseline.sh"
-fi
+# Report the oldest glibc this AppImage can run on (whatever this system has).
+max_glibc="$(find "$appdir/usr" -type f -exec readelf -W --version-info {} + 2>/dev/null |
+  grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -n 1 || true)"
 mv -f "$OUTPUT" "$project_root/dist/qt/$appimage_basename.AppImage"
 OUTPUT="$project_root/dist/qt/$appimage_basename.AppImage"
 printf 'AppImage: %s\n' "$OUTPUT"
+if [[ -n "$max_glibc" ]]; then
+  printf 'Needs glibc %s or newer on the target system.\n' "${max_glibc#GLIBC_}"
+fi
