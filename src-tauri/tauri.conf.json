@@ -4,9 +4,10 @@
   "mainBinaryName": "youtube-music-desktop",
   "identifier": "net.thedoctorttv.ytmusicdesktop",
   "build": {
-    "frontendDist": "https://music.youtube.com"
+    "frontendDist": "ui"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [],
     "enableGTKAppId": true,
     "security": {

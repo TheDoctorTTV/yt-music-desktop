@@ -9,6 +9,11 @@ edition = "2021"
 # Read by .github/workflows/release.yml: true -> GitHub pre-release, false -> latest.
 prerelease = true
 
+[features]
+# Debug builds: the Debug page (console, info, engine controls) and full
+# logging. Turned on by the build scripts' --debug flag and by run-local.sh.
+debug-page = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -20,7 +25,9 @@ tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["sync", "time", "macros", "rt-multi-thread"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+# SAPISIDHASH for signed-in API requests (api.rs).
+sha1_smol = "1"
 regex = "1"
 unicode-normalization = "0.1"
 base64 = "0.22"

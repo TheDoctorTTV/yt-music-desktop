@@ -1,19 +1,22 @@
 //! What js/player.js reports about the page every 500 ms, and how commands
 //! are sent back to the page.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Url, WebviewWindow};
 
 pub const HOME: &str = "https://music.youtube.com";
 
 /// One snapshot from js/player.js. Missing fields fall back to `Default`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+/// Also sent to the custom UI as the "player-state" event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PlayerState {
     pub id: String,
     pub title: String,
     pub artist: String,
     pub album: String,
+    /// Artist and album names with the page each opens (player bar links).
+    pub links: Vec<Link>,
     pub lyrics_title: String,
     pub lyrics_artist: String,
     pub artwork: Vec<String>,
@@ -27,8 +30,39 @@ pub struct PlayerState {
     pub discord_enabled: bool,
     pub lyrics_source: String,
     pub lyrics_open: bool,
-    /// Ctrl+Q was pressed (js/shortcuts.js).
-    pub quit: bool,
+    /// Signed in to YouTube Music (the engine page's ytcfg LOGGED_IN).
+    pub signed_in: bool,
+    /// ytcfg is filled in, so `signed_in` means something. Early in a page
+    /// load it isn't, and LOGGED_IN reads as false even when signed in.
+    pub sign_in_known: bool,
+    /// YouTube Music's repeat mode: NONE, ALL or ONE.
+    pub repeat: String,
+    pub shuffle: bool,
+    /// The current song's like status: LIKE, DISLIKE or INDIFFERENT.
+    pub like: String,
+    /// Changes whenever the engine's queue does (app.rs then reads it with js/queue.js).
+    pub queue_key: String,
+    /// The signed-in account (app.rs, from account/account_menu), once it has loaded.
+    pub account: Option<Account>,
+}
+
+/// A name in the player bar that opens a page (artist or album).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Link {
+    pub text: String,
+    pub browse_id: String,
+}
+
+/// Name and photo of the signed-in account, for the sidebar.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub name: String,
+    pub handle: String,
+    pub photo: String,
+    /// Why the lookup failed, if it did (shown in debug builds' log).
+    pub error: Option<String>,
 }
 
 impl Default for PlayerState {
@@ -38,6 +72,7 @@ impl Default for PlayerState {
             title: String::new(),
             artist: String::new(),
             album: String::new(),
+            links: Vec::new(),
             lyrics_title: String::new(),
             lyrics_artist: String::new(),
             artwork: Vec::new(),
@@ -51,7 +86,13 @@ impl Default for PlayerState {
             discord_enabled: false,
             lyrics_source: "auto".into(),
             lyrics_open: false,
-            quit: false,
+            signed_in: false,
+            sign_in_known: false,
+            repeat: "NONE".into(),
+            shuffle: false,
+            like: "INDIFFERENT".into(),
+            queue_key: String::new(),
+            account: None,
         }
     }
 }
@@ -79,6 +120,61 @@ pub fn allowed_image_url(raw: &str) -> Option<Url> {
         || host == "yt3.ggpht.com"
         || host == "lh3.googleusercontent.com"
         || host.ends_with(".googleusercontent.com")
-        || host.ends_with(".ggpht.com");
+        || host.ends_with(".ggpht.com")
+        // Mix covers drawn by YouTube Music itself.
+        || (host == "music.youtube.com" && url.path().starts_with("/image/"));
     (url.scheme() == "https" && allowed).then_some(url)
+}
+
+/// The engine's queue items in page order: the same filter as js/player.js
+/// and js/queue.js (one item per song/video pair), so an index matches.
+const QUEUE_ITEMS_JS: &str = "const seen = new Set(); \
+    const items = [...document.querySelectorAll('ytmusic-player-queue-item')].filter((e) => { \
+      const w = e.closest('ytmusic-playlist-panel-video-wrapper-renderer'); \
+      if (!w) return true; if (seen.has(w)) return false; seen.add(w); return true; });";
+
+/// A player control from the custom UI, run in the engine page.
+/// `value` is seconds for "seek", 0..1 for "volume", and an index for
+/// "queue_play" (Up next item) and "queue_chip" (Up next filter chip).
+/// Repeat, shuffle and like press YouTube Music's own buttons, so its
+/// player stays in charge of the queue and the like status.
+pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<(), String> {
+    let number = || value.filter(|v| v.is_finite()).ok_or_else(|| format!("{name} needs a number"));
+    let js = match name {
+        "play" => "v?.play().catch(()=>{});".to_string(),
+        "pause" => "v?.pause();".to_string(),
+        "toggle" => "if(v) { if(v.paused) v.play().catch(()=>{}); else v.pause(); }".to_string(),
+        "next" => "document.querySelector('ytmusic-player-bar .next-button')?.click();".to_string(),
+        "previous" => "document.querySelector('ytmusic-player-bar .previous-button')?.click();".to_string(),
+        "seek" => format!(
+            "if(v && Number.isFinite(v.duration)) v.currentTime=Math.min(Math.max({},0),v.duration);",
+            number()?
+        ),
+        "volume" => format!("if(v) v.volume={};", number()?.clamp(0.0, 1.0)),
+        "repeat" => "document.querySelector('ytmusic-player-bar .repeat')?.click();".to_string(),
+        "shuffle" => "document.querySelector('ytmusic-player-bar .shuffle')?.click();".to_string(),
+        "like" | "dislike" => format!(
+            "document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer #button-shape-{name} button')?.click();"
+        ),
+        "queue_play" => format!(
+            "{QUEUE_ITEMS_JS} const e = items[{}]; \
+             (e?.querySelector('ytmusic-play-button-renderer') || e)?.click();",
+            index(number()?)?
+        ),
+        "queue_chip" => format!(
+            "document.querySelectorAll('ytmusic-player-queue ytmusic-chip-cloud-chip-renderer')[{}]?.click();",
+            index(number()?)?
+        ),
+        _ => return Err(format!("Unknown player action: {name}")),
+    };
+    crate::debug!("Player action {name} {value:?}");
+    command(engine, &js);
+    Ok(())
+}
+
+/// A list position from the UI, checked before it goes into a script.
+fn index(value: f64) -> Result<usize, String> {
+    (value >= 0.0 && value < 10_000.0 && value.fract() == 0.0)
+        .then_some(value as usize)
+        .ok_or_else(|| "Not a list position".to_string())
 }

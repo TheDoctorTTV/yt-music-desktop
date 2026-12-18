@@ -23,7 +23,8 @@ mkdir -p "$work" "$root/dist"
 archive="$work/yt-music-desktop-source.tar.gz"
 # Explicit inputs keep build output, browser profiles and .git out.
 files=(src-tauri/Cargo.toml src-tauri/build.rs src-tauri/tauri.conf.json src-tauri/src
-       src-tauri/js src-tauri/icons icons packaging/net.thedoctorttv.ytmusicdesktop.desktop)
+       src-tauri/js src-tauri/ui src-tauri/capabilities src-tauri/icons icons
+       packaging/net.thedoctorttv.ytmusicdesktop.desktop)
 [[ -f src-tauri/Cargo.lock ]] && files+=(src-tauri/Cargo.lock)
 tar -czf "$archive" --transform='s,^,yt-music-desktop/,' "${files[@]}"
 checksum=$(sha256sum "$archive" | cut -d' ' -f1)

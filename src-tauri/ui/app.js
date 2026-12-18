@@ -1,0 +1,1172 @@
+/* YouTube Music Desktop: custom UI.
+ *
+ * Talks to Rust only: invoke(...) for commands (src/commands.rs) and
+ * listen(...) for events. Events:
+ *   player-state   every 500 ms, the engine's player snapshot (src/player.rs)
+ *   queue          the engine's queue changed (src/music.rs Queue): Up next
+ *   engine-status  { status: "loading" | "ready", signedIn: bool | null }
+ *                  (signedIn comes from the API config first, then the engine page)
+ * Music data comes from browse / browse_more (src/music.rs shapes: Page,
+ * Shelf, Item) and play starts something in the hidden engine.
+ *   log-line       a new console line (debug builds only)
+ */
+"use strict";
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+/* ================================================================ icons
+   Tabler Icons (outline), MIT license, (c) 2020-2026 Paweł Kuna,
+   https://github.com/tabler/tabler-icons. Each is pasted as its inner paths
+   (24×24, stroke-based); size and stroke come from style.css. To add one,
+   copy the paths from icons/outline/<name>.svg in the Tabler repo. */
+const ICONS = {
+  home: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>',
+  compass: '<path d="M8 16l2 -6l6 -2l-2 6l-6 2"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',
+  search: '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/>',
+  settings: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>',
+  info: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/>',
+  bug: '<path d="M9 9v-1a3 3 0 0 1 6 0v1"/><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3"/><path d="M3 13l4 0"/><path d="M17 13l4 0"/><path d="M12 20l0 -6"/><path d="M4 19l3.35 -2"/><path d="M20 19l-3.35 -2"/><path d="M4 7l3.75 2.4"/><path d="M20 7l-3.75 2.4"/>',
+  music: '<path d="M9 18v-12l12 -2v12"/><path d="M6 21a3 3 0 1 0 0 -6a3 3 0 0 0 0 6M18 19a3 3 0 1 0 0 -6a3 3 0 0 0 0 6"/>',
+  play: '<path d="M7 4v16l13 -8l-13 -8"/>',
+  pause: '<path d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-12"/><path d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-12"/>',
+  previous: '<path d="M20 5v14l-12 -7l12 -7"/><path d="M4 5v14"/>',
+  next: '<path d="M4 5v14l12 -7l-12 -7"/><path d="M20 5v14"/>',
+  volume: '<path d="M15 8a5 5 0 0 1 0 8"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/>',
+  "volume-off": '<path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/><path d="M16 10l4 4m0 -4l-4 4"/>',
+  repeat: '<path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/>',
+  "repeat-once": '<path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/><path d="M11 11l1 -1v4"/>',
+  shuffle: '<path d="M18 4l3 3l-3 3"/><path d="M18 20l3 -3l-3 -3"/><path d="M3 7h3a5 5 0 0 1 5 5a5 5 0 0 0 5 5h5"/><path d="M21 7h-5a4.978 4.978 0 0 0 -3 1m-4 8a4.984 4.984 0 0 1 -3 1h-3"/>',
+  "thumb-up": '<path d="M7 11v8a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1h3a4 4 0 0 0 4 -4v-1a2 2 0 0 1 4 0v5h3a2 2 0 0 1 2 2l-1 5a2 3 0 0 1 -2 2h-7a3 3 0 0 1 -3 -3"/>',
+  "thumb-down": '<path d="M7 13v-8a1 1 0 0 0 -1 -1h-2a1 1 0 0 0 -1 1v7a1 1 0 0 0 1 1h3a4 4 0 0 1 4 4v1a2 2 0 0 0 4 0v-5h3a2 2 0 0 0 2 -2l-1 -5a2 3 0 0 0 -2 -2h-7a3 3 0 0 0 -3 3"/>',
+  "chevron-up": '<path d="M6 15l6 -6l6 6"/>',
+  "chevron-down": '<path d="M6 9l6 6l6 -6"/>',
+  refresh: '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
+  "chevron-left": '<path d="M15 6l-6 6l6 6"/>',
+  "chevron-right": '<path d="M9 6l6 6l-6 6"/>',
+  "arrow-left": '<path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>',
+  radio: '<path d="M18.364 19.364a9 9 0 1 0 -12.728 0"/><path d="M15.536 16.536a5 5 0 1 0 -7.072 0"/><path d="M11 13a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/>',
+  alert: '<path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/>',
+  user: '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/>',
+  disc: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M7 12a5 5 0 0 1 5 -5"/><path d="M12 17a5 5 0 0 0 5 -5"/>',
+  playlist: '<path d="M11 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17 17v-13h4"/><path d="M13 5h-10"/><path d="M3 9l10 0"/><path d="M9 13h-6"/>',
+  github: '<path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+function drawIcon(el, name) {
+  el.dataset.icon = name;
+  el.innerHTML = svg(name);
+}
+const drawIcons = (root = document) => $$("[data-icon]", root).forEach((el) => drawIcon(el, el.dataset.icon));
+
+/* ================================================================ state */
+const THEMES = [
+  ["amethyst", "Amethyst"], ["cobalt", "Cobalt"], ["ruby", "Ruby"], ["graphite", "Graphite"], ["evergreen", "Evergreen"],
+  ["lagoon", "Lagoon"], ["amber", "Amber"], ["rose", "Rose"], ["ember", "Ember"], ["midnight", "Midnight"],
+];
+// debug is null until app_info answers; dlog sends lines until then.
+let info = { version: "", debug: null, os: "" };
+let settings = { theme: "amethyst", sidebar: "left", discord: false };
+let engine = { status: "loading", signedIn: null };
+let player = null;
+let seeking = false;
+
+const fmtTime = (s) => {
+  if (!Number.isFinite(s) || s < 0) s = 0;
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
+};
+const setFill = (range) => {
+  const max = Number(range.max) || 0;
+  const p = max > 0 ? (Number(range.value) - Number(range.min)) / (max - Number(range.min)) * 100 : 0;
+  range.style.setProperty("--p", `${Math.max(0, Math.min(100, p))}%`);
+};
+const call = (cmd, args) => invoke(cmd, args).catch((e) => { console.warn(cmd, e); dlog(`${cmd} failed: ${e}`, "WARN"); });
+
+/* Debug builds: a line in the app's log (Debug page console and terminal),
+   prefixed "UI:". Release builds drop it (debug_log ignores it there).
+   `ms()` is milliseconds since this page started loading. */
+const ms = () => Math.round(performance.now());
+function dlog(message, level = "INFO") {
+  if (info.debug === false) return;
+  invoke("debug_log", { level, message }).catch(() => {});
+}
+dlog(`script started at ${ms()} ms`);
+window.addEventListener("error", (e) => dlog(`error: ${e.message} at ${e.filename}:${e.lineno}`, "WARN"));
+window.addEventListener("unhandledrejection", (e) => dlog(`unhandled rejection: ${e.reason}`, "WARN"));
+document.addEventListener("DOMContentLoaded", () => dlog(`DOMContentLoaded at ${ms()} ms`));
+
+/* ================================================================ navigation */
+function placeIndicator(animate = true) {
+  const ind = $("#nav-ind");
+  const active = $(".nav-item.active");
+  if (!active) return;
+  if (!animate) ind.style.transition = "none";
+  ind.style.top = `${active.offsetTop}px`;
+  ind.style.left = `${active.offsetLeft}px`;
+  ind.style.width = `${active.offsetWidth}px`;
+  ind.style.height = `${active.offsetHeight}px`;
+  if (!animate) { ind.offsetHeight; ind.style.transition = ""; }
+  ind.classList.add("ready");
+}
+
+let currentPage = "home";
+
+function showPage(name) {
+  const item = $(`.nav-item[data-page="${name}"]`);
+  if (!item || item.hidden) return;
+  currentPage = name;
+  more = null;
+  views.length = 0; // the sidebar always starts fresh, without Back history
+  $$(".nav-item").forEach((b) => b.classList.toggle("active", b === item));
+  showSection(`page-${name}`);
+  item.classList.remove("pop"); item.offsetWidth; item.classList.add("pop");
+  placeIndicator();
+  if (FEEDS[name]) loadFeed(name);
+}
+
+function showSection(id) {
+  $$(".page").forEach((p) => p.classList.toggle("active", p.id === id));
+  $("#main").scrollTop = 0;
+}
+
+/* ================================================================ settings */
+function applySettings() {
+  document.body.dataset.theme = settings.theme;
+  document.body.dataset.side = settings.sidebar;
+  $$(".swatch").forEach((c) => c.classList.toggle("sel", c.dataset.pick === settings.theme));
+  $("#theme-name").textContent = THEMES.find(([id]) => id === settings.theme)?.[1] ?? "";
+  $("#set-sidebar").value = settings.sidebar;
+  $("#set-discord").checked = settings.discord;
+  requestAnimationFrame(() => placeIndicator(false));
+}
+
+async function saveSettings(change) {
+  settings = { ...settings, ...change };
+  applySettings();
+  try {
+    settings = await invoke("set_settings", { settings });
+    applySettings();
+  } catch (e) {
+    console.warn("set_settings", e);
+  }
+}
+
+function buildThemeGrid() {
+  $("#theme-grid").innerHTML = THEMES.map(([id, name]) => `
+    <button class="swatch" data-theme="${id}" data-pick="${id}">
+      <span class="b1"></span><span class="b2"></span><span class="lbl">${name}</span>
+    </button>`).join("");
+  $("#theme-grid").addEventListener("click", (e) => {
+    const s = e.target.closest("[data-pick]");
+    if (s) saveSettings({ theme: s.dataset.pick });
+  });
+}
+
+/** Settings cards: slide open and shut, and remember which are open. */
+function wireSettings() {
+  const cards = $$("#page-settings details.card");
+  const open = JSON.parse(localStorage.getItem("settings-open") || "null");
+  cards.forEach((d) => {
+    if (open) d.open = open.includes(d.dataset.card);
+    d.addEventListener("toggle", () =>
+      localStorage.setItem("settings-open", JSON.stringify(cards.filter((x) => x.open).map((x) => x.dataset.card))));
+    animateDetails(d);
+  });
+  $$(".select-wrap select").forEach(enhanceSelect);
+  $("#set-sidebar").addEventListener("change", (e) => saveSettings({ sidebar: e.target.value }));
+  $("#set-discord").addEventListener("change", (e) => saveSettings({ discord: e.target.checked }));
+}
+
+/* ================================================================ settings cards
+   The Settings page layout, cards, dropdowns and their animations come
+   from the SmartHome app (smartplugs/ui/app.js), kept the same on purpose. */
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* Makes a <details> open and close with an animation. A <details> on its own
+   shows or hides its content instantly, and CSS can't animate to
+   height: auto in every webview we ship (WebKitGTK on Linux), so the
+   summary click is taken over here:
+   - opening: set `open` first (so the content exists), then animate the
+     element's height from the closed height up to its full height.
+   - closing: animate down to the summary's height and only clear `open`
+     at the end; clearing it first would make the content vanish at once.
+     `.closing` flips the arrow back straight away.
+   The content fades and slides a little as well. A click mid-animation
+   reverses from the current height. With reduced motion turned on, the
+   browser's normal instant toggle is left alone. */
+function animateDetails(d) {
+  const sum = d.querySelector(":scope > summary");
+  if (!sum) return;
+  sum.addEventListener("click", (e) => {
+    if (reduceMotion()) return;
+    e.preventDefault();
+    const opening = !d.open || d.classList.contains("closing");
+    const start = d.offsetHeight; // includes a running animation
+    d._anims?.forEach((a) => a.cancel());
+    d.classList.toggle("closing", !opening);
+    d.open = true;
+
+    const cs = getComputedStyle(d);
+    const edges = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"]
+      .reduce((n, k) => n + parseFloat(cs[k]), 0);
+    const end = opening ? d.offsetHeight : sum.offsetHeight + edges;
+    // Longer for taller content, within 240–460 ms.
+    const duration = Math.min(460, 240 + Math.abs(end - start) * 0.4);
+    const easing = "cubic-bezier(.2,.8,.2,1)";
+
+    d.style.overflow = "hidden";
+    const grow = d.animate([{ height: `${start}px` }, { height: `${end}px` }], { duration, easing });
+    const content = [...d.children].filter((c) => c !== sum);
+    const fades = content.map((c) => c.animate(
+      opening
+        ? [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }]
+        : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }],
+      { duration: opening ? duration : duration * 0.6, easing, fill: "forwards" },
+    ));
+    d._anims = [grow, ...fades];
+    grow.onfinish = () => {
+      d._anims.forEach((a) => a.cancel());
+      d._anims = null;
+      d.style.overflow = "";
+      if (!opening) { d.open = false; d.classList.remove("closing"); }
+    };
+  });
+}
+
+
+
+/* ================================================================ dropdowns
+   Every <select> in a .select-wrap gets a themed dropdown instead of the
+   system one. The real <select> stays in the page, invisible, and is still
+   the source of truth: the rest of the app keeps reading and setting
+   .value, filling it with innerHTML and listening for "change", unchanged.
+
+   - The button shows the selected option's text. It's kept in step with
+     the select by wrapping that one select's value/selectedIndex setters,
+     and by a MutationObserver for new options and `disabled`.
+   - Picking an option selects it in the real select and fires
+     "input" and "change" on it, like the system dropdown would.
+   - The menu is built fresh from the select's options each time it opens,
+     so lists filled later (protocols, versions) are always current.
+   - It's added to <body> with position: fixed, so a scrolling sheet can't
+     clip it. It opens below the button, or above if there's more room
+     there, and unfolds from the button's edge (clip-path).
+   - The select stays focusable for form validation (the editor's required
+     Protocol), but is out of the tab order: the button takes its place.
+   - Keys: ↓/↑ open it and move, Enter/Space pick, Esc/Tab close. Tapping
+     outside, scrolling the page or resizing closes it. */
+
+const SEL_VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+const SEL_INDEX = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+const DD_EASE = "cubic-bezier(.2,.9,.25,1)";
+let openDropdown = null; // { sel, close } of the menu that's open
+
+function enhanceSelect(sel) {
+  const wrap = sel.parentElement;
+  wrap.classList.add("dd");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "input dd-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const label = sel.closest(".field")?.querySelector("label")?.textContent;
+  if (label) btn.setAttribute("aria-label", label);
+  wrap.prepend(btn);
+  sel.tabIndex = -1;
+  sel.setAttribute("aria-hidden", "true");
+
+  const sync = () => {
+    const o = sel.selectedOptions[0];
+    btn.textContent = o ? o.textContent : "";
+    btn.classList.toggle("placeholder", !o || o.disabled); // e.g. "Choose…"
+    btn.disabled = sel.disabled;
+  };
+  for (const [prop, d] of [["value", SEL_VALUE], ["selectedIndex", SEL_INDEX]]) {
+    Object.defineProperty(sel, prop, {
+      configurable: true,
+      get() { return d.get.call(this); },
+      set(v) { d.set.call(this, v); sync(); },
+    });
+  }
+  new MutationObserver(sync).observe(sel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+  sel.addEventListener("change", sync);
+  sel._ddSync = sync;
+
+  btn.addEventListener("click", () => openDropdownMenu(sel, btn));
+  btn.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    if (openDropdown?.sel !== sel) openDropdownMenu(sel, btn);
+  });
+  sync();
+}
+
+function openDropdownMenu(sel, btn) {
+  if (openDropdown) {
+    const same = openDropdown.sel === sel;
+    openDropdown.close(false);
+    if (same) return; // a second tap on the button closes it
+  }
+  const opts = [...sel.options].filter((o) => !o.disabled && !o.hidden);
+  if (!opts.length || sel.disabled) return;
+  const wrap = sel.parentElement;
+  const motion = !reduceMotion();
+
+  const menu = document.createElement("div");
+  menu.className = "dd-menu";
+  menu.setAttribute("role", "listbox");
+  menu.innerHTML = opts.map((o, i) =>
+    `<div class="dd-opt${o.selected ? " sel" : ""}" role="option" aria-selected="${o.selected}" data-i="${i}">${esc(o.textContent)}</div>`).join("");
+  document.body.append(menu);
+
+  // Below the button, or above when that has more room. Never off screen.
+  const r = btn.getBoundingClientRect();
+  menu.style.minWidth = `${r.width}px`;
+  const below = innerHeight - r.bottom - 12, above = r.top - 12;
+  const up = menu.offsetHeight > below && above > below;
+  menu.style.maxHeight = `${Math.min(320, up ? above : below)}px`;
+  menu.style.top = up ? `${r.top - 6 - menu.offsetHeight}px` : `${r.bottom + 6}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.transformOrigin = up ? "50% 100%" : "50% 0";
+
+  const items = [...menu.children];
+  let active = Math.max(0, opts.findIndex((o) => o.selected));
+  const setActive = (i, scroll = true) => {
+    active = (i + items.length) % items.length;
+    items.forEach((el, k) => el.classList.toggle("active", k === active));
+    if (scroll) items[active].scrollIntoView({ block: "nearest" });
+  };
+  setActive(active);
+
+  wrap.classList.add("open");
+  btn.setAttribute("aria-expanded", "true");
+  if (motion) {
+    menu.animate([
+      { opacity: 0, transform: `translateY(${up ? 6 : -6}px) scale(.96)`, clipPath: up ? "inset(100% 0 0 0 round 16px)" : "inset(0 0 100% 0 round 16px)" },
+      { opacity: 1, transform: "none", clipPath: "inset(0 0 0 0 round 16px)" },
+    ], { duration: 240, easing: DD_EASE });
+  }
+
+  let closed = false;
+  const close = (focus = true) => {
+    if (closed) return;
+    closed = true;
+    openDropdown = null;
+    wrap.classList.remove("open");
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", onDown, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
+    if (focus) btn.focus({ preventScroll: true });
+    if (!motion) { menu.remove(); return; }
+    menu.style.pointerEvents = "none";
+    menu.animate([
+      { opacity: 1, transform: "none" },
+      { opacity: 0, transform: `translateY(${up ? 4 : -4}px) scale(.98)` },
+    ], { duration: 130, easing: "ease-in", fill: "forwards" }).onfinish = () => menu.remove();
+  };
+  const pick = (i) => {
+    const o = opts[i];
+    close();
+    if (o.selected) return;
+    o.selected = true;
+    sel._ddSync();
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const onDown = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(false); };
+  const onScroll = (e) => { if (!menu.contains(e.target)) close(false); };
+  const onResize = () => close(false);
+  const onKey = (e) => {
+    const k = e.key;
+    if (k === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (k === "Tab") close(false);
+    else if (k === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
+    else if (k === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+    else if (k === "Home") { e.preventDefault(); setActive(0); }
+    else if (k === "End") { e.preventDefault(); setActive(items.length - 1); }
+    else if (k === "Enter" || k === " ") { e.preventDefault(); pick(active); }
+  };
+  menu.addEventListener("click", (e) => {
+    const el = e.target.closest(".dd-opt");
+    if (el) pick(Number(el.dataset.i));
+  });
+  menu.addEventListener("pointermove", (e) => {
+    const el = e.target.closest(".dd-opt");
+    if (el && Number(el.dataset.i) !== active) setActive(Number(el.dataset.i), false);
+  });
+  document.addEventListener("pointerdown", onDown, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("scroll", onScroll, true);
+  window.addEventListener("resize", onResize);
+  openDropdown = { sel, close };
+}
+
+
+/* ================================================================ account
+   Bottom of the sidebar: nothing until the engine knows, then a Sign in
+   button, or your photo and name (from account/account_menu, app.rs) with a Sign out menu. */
+let account = null;
+
+function renderAccount() {
+  const known = engine.signedIn !== null;
+  const signedIn = engine.signedIn === true;
+  $("#sign-in").hidden = !known || signedIn;
+  $("#me").hidden = !signedIn;
+  if (!signedIn) { closeAccountMenu(); return; }
+
+  const name = account?.name || "Your account";
+  $("#me-name").textContent = name;
+  $("#me-handle").textContent = account?.handle || "";
+  const photo = $("#me-photo");
+  const src = account?.photo || "";
+  if (photo.dataset.src !== src) {
+    photo.dataset.src = src;
+    photo.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
+  }
+  // No photo (yet): the first letter of the name.
+  photo.textContent = src ? "" : name.trim().charAt(0).toUpperCase();
+}
+
+function closeAccountMenu() {
+  $("#me-menu").hidden = true;
+  $("#me-btn").setAttribute("aria-expanded", "false");
+}
+
+function wireAccount() {
+  $("#sign-in").addEventListener("click", () => call("sign_in"));
+  $("#me-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = $("#me-menu").hidden;
+    $("#me-menu").hidden = !open;
+    $("#me-btn").setAttribute("aria-expanded", String(open));
+  });
+  $("#sign-out").addEventListener("click", () => { closeAccountMenu(); call("sign_out"); });
+  document.addEventListener("click", (e) => { if (!e.target.closest?.("#me")) closeAccountMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAccountMenu(); });
+}
+
+/* ================================================================ music pages
+   Home and Explore (sidebar pages) and the view page (album, playlist,
+   artist, category) are all drawn from the same shapes (src/music.rs):
+     Page  { header, chips, shelves, continuation }
+     Shelf { title, strapline, more, layout, items, continuation }
+     Item  { kind, title, subtitle[runs], thumbnail, open, play, … }
+   Clicking a title or cover opens `open`; the Play button plays `play`. */
+
+/** Small DOM builder: h("div", { class: "x", onclick }, child, "text"). Text is never parsed as HTML. */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "icon") drawIcon(el, v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+const FEEDS = {
+  home: { browseId: "FEmusic_home", params: null, feed: "#home-feed", chips: "#home-chips" },
+  explore: { browseId: "FEmusic_explore", params: null, feed: "#explore-feed" },
+};
+const views = []; // Back history of the view page: [{ browseId, params, kind }]
+let viewToken = 0;
+let more = null; // what scrolling to the bottom loads next: { load, busy }
+
+const play = (what) => what && call("play", { what });
+function activate(item) {
+  if (item.open) openView(item.open);
+  else play(item.play);
+}
+
+/** Text runs, with artist/album/playlist names as links. */
+function runs(list = []) {
+  return list.map((r) => r.browse
+    ? h("button", { class: "link", onclick: (e) => { e.stopPropagation(); openView(r.browse); } }, r.text)
+    : r.text);
+}
+
+/** A picture that falls back to the theme tile with an icon if it can't load. */
+function picture(src, icon = "music") {
+  const box = h("span", { class: "pic" }, h("span", { class: "pic-icon", icon }));
+  if (src) {
+    const img = h("img", { loading: "lazy", alt: "", draggable: "false" });
+    img.addEventListener("load", () => box.classList.add("loaded"));
+    img.addEventListener("error", () => img.remove());
+    img.src = src;
+    box.prepend(img);
+  }
+  return box;
+}
+const iconFor = (item) => ({ artist: "user", album: "disc", playlist: "playlist" }[item.kind] || "music");
+
+function playButton(item, cls) {
+  if (!item.play) return null;
+  return h("button", { class: cls, title: `Play ${item.title}`, icon: "play",
+    onclick: (e) => { e.stopPropagation(); play(item.play); } });
+}
+
+function card(item) {
+  return h("div", { class: `card${item.round ? " round" : ""}` },
+    h("div", { class: "cover", onclick: () => activate(item) },
+      picture(item.thumbnail, iconFor(item)), playButton(item, "cover-play")),
+    h("button", { class: "card-title", title: item.title, onclick: () => activate(item) }, item.title),
+    h("div", { class: "card-sub runs" }, runs(item.subtitle)));
+}
+
+/* Speed dial, as in YouTube Music: pages of two rows that fill the width
+   (up to 6 tiles a row), each page read row by row, and the arrows turn a
+   page. The grid flows in columns (top, bottom, next column…), so the tiles
+   are put in that order, with an empty slot where a short last page has no
+   tile below. The number of columns follows the width (ResizeObserver). */
+const DIAL_GAP = 14;
+function speedDial(items) {
+  const tiles = items.map(dialCard);
+  const el = h("div", { class: "carousel speed-dial" });
+  let cols = 0;
+  const layout = () => {
+    if (!el.clientWidth) return;
+    const next = Math.max(2, Math.min(6, Math.floor((el.clientWidth + DIAL_GAP) / (150 + DIAL_GAP))));
+    if (next === cols) return;
+    cols = next;
+    el.style.setProperty("--cols", cols);
+    const order = [];
+    for (let page = 0; page * cols * 2 < tiles.length; page++) {
+      for (let c = 0; c < cols; c++) {
+        const top = tiles[page * cols * 2 + c];
+        const bottom = tiles[page * cols * 2 + cols + c];
+        if (!top) break;
+        order.push(top, bottom ?? h("div", { class: "dial-gap" }));
+      }
+    }
+    el.replaceChildren(...order);
+    el.scrollLeft = 0; // pages changed size: start again at the first
+  };
+  el.append(...tiles);
+  new ResizeObserver(layout).observe(el);
+  return el;
+}
+
+/** A Speed dial tile: square picture with the title on it, as in YouTube Music. */
+function dialCard(item) {
+  return h("div", { class: `card dial${item.round ? " round" : ""}` },
+    h("div", { class: "cover", title: item.title, onclick: () => activate(item) },
+      picture(item.thumbnail, iconFor(item)),
+      h("span", { class: "dial-title" }, item.title),
+      playButton(item, "cover-play")));
+}
+
+/** A song row (lists and track lists). Clicking it plays the song. Album
+ * tracks show their number; playlist tracks and lists show a cover. */
+function songRow(item, numbered) {
+  const lead = numbered && item.index
+    ? h("div", { class: "song-index" }, h("span", {}, item.index || ""), playButton(item, "index-play"))
+    : h("div", { class: `thumb${item.round ? " round" : ""}` }, picture(item.thumbnail, iconFor(item)), playButton(item, "thumb-play"));
+  return h("div", {
+    class: `song${item.unavailable ? " unavailable" : ""}`,
+    "data-video": item.play?.videoId || null,
+    onclick: () => activate(item),
+  },
+  lead,
+  h("div", { class: "song-text" },
+    h("div", { class: "song-title", title: item.title }, item.title),
+    h("div", { class: "song-sub runs" }, runs(item.subtitle))),
+  item.duration ? h("div", { class: "song-dur" }, item.duration) : null);
+}
+
+function category(item) {
+  return h("button", { class: "category", style: item.color ? `--stripe:${item.color}` : null,
+    onclick: () => activate(item) }, item.title);
+}
+
+function shelfItems(shelf) {
+  switch (shelf.layout) {
+    case "categories": return h("div", { class: "categories" }, shelf.items.map(category));
+    case "list": return h("div", { class: "list" }, shelf.items.map((i) => songRow(i, false)));
+    case "tracks": return h("div", { class: "tracks" }, shelf.items.map((i) => songRow(i, true)));
+    case "grid": return h("div", { class: "grid" }, shelf.items.map(card));
+    case "speed-dial": return speedDial(shelf.items);
+    default: return h("div", { class: "carousel" }, shelf.items.map(card));
+  }
+}
+
+function shelfEl(shelf) {
+  const body = shelfItems(shelf);
+  // Speed dial turns whole pages; other rows move most of a screen.
+  const step = () => (shelf.layout === "speed-dial" ? body.clientWidth + DIAL_GAP : body.clientWidth * 0.8);
+  const scroll = (dir) => body.scrollBy({ left: dir * step(), behavior: "smooth" });
+  const tools = h("div", { class: "shelf-tools" },
+    shelf.more ? h("button", { class: "btn outline small", onclick: () => openView(shelf.more) }, shelf.moreLabel || "More") : null,
+    shelf.layout === "carousel" || shelf.layout === "speed-dial" ? [
+      h("button", { class: "round-btn", title: "Back", icon: "chevron-left", onclick: () => scroll(-1) }),
+      h("button", { class: "round-btn", title: "Forward", icon: "chevron-right", onclick: () => scroll(1) }),
+    ] : null);
+  const head = shelf.title || shelf.strapline || shelf.more
+    ? h("div", { class: "shelf-head" },
+      h("div", {}, shelf.strapline ? h("div", { class: "strap" }, shelf.strapline) : null,
+        shelf.title ? h("h3", {}, shelf.title) : null),
+      tools)
+    : null;
+  const el = h("section", { class: "shelf" }, head, body);
+  el._shelf = shelf;
+  return el;
+}
+
+/** Album, playlist and artist pages start with a big header. */
+function heroEl(header) {
+  if (header.kind === "page") return h("div", { class: "banner" }, h("h2", {}, header.title));
+  const buttons = h("div", { class: "row-buttons" },
+    header.play ? h("button", { class: "btn primary", onclick: () => play(header.play) },
+      h("span", { icon: "play", class: "btn-fill" }), header.kind === "artist" ? "Shuffle" : "Play") : null,
+    header.radio ? h("button", { class: "btn secondary", onclick: () => play(header.radio) },
+      h("span", { icon: "radio" }), "Radio") : null);
+  const desc = header.description
+    ? h("p", { class: "hero-desc", title: "Show more", onclick: (e) => e.currentTarget.classList.toggle("open") }, header.description)
+    : null;
+  if (header.kind === "artist") {
+    const hero = h("div", { class: "hero artist" },
+      h("div", { class: "hero-text" },
+        h("h1", {}, header.title),
+        header.details ? h("div", { class: "hero-details" }, header.details) : null,
+        desc, buttons));
+    if (header.thumbnail) hero.style.backgroundImage = `url("${header.thumbnail.replace(/"/g, "%22")}")`;
+    return hero;
+  }
+  return h("div", { class: "hero" },
+    h("div", { class: "hero-art" }, picture(header.thumbnail, header.kind === "album" ? "disc" : "playlist")),
+    h("div", { class: "hero-text" },
+      header.subtitle.length ? h("div", { class: "hero-kind runs" }, runs(header.subtitle)) : null,
+      h("h1", {}, header.title),
+      header.artists.length ? h("div", { class: "hero-artists runs" }, runs(header.artists)) : null,
+      header.details ? h("div", { class: "hero-details" }, header.details) : null,
+      desc, buttons));
+}
+
+function stateEl(kind, text, retry) {
+  if (kind === "loading") return h("div", { class: "state" }, h("div", { class: "spinner" }));
+  return h("div", { class: "state" },
+    h("div", { class: "empty-icon", icon: "alert" }),
+    h("p", {}, text),
+    retry ? h("button", { class: "btn primary", onclick: retry }, "Try again") : null);
+}
+
+function markPlaying(root = document) {
+  const id = player?.id || "";
+  $$(".song[data-video]", root).forEach((el) => el.classList.toggle("now", !!id && el.dataset.video === id));
+}
+
+/** The track-list shelf of a page whose tracks continue (long playlists). */
+const trackShelf = (root) => $$(".shelf", root).find((el) => el._shelf?.continuation);
+
+/** Load more when scrolled near the bottom: page shelves or more tracks. */
+function setMore(root, pageContinuation) {
+  let token = pageContinuation;
+  more = {
+    busy: false,
+    async load() {
+      const shelfEl_ = trackShelf(root);
+      const next = shelfEl_ ? shelfEl_._shelf.continuation : token;
+      if (!next) { more = null; return; }
+      const answer = await invoke("browse_more", { continuation: next });
+      if (shelfEl_) {
+        const list = $(".tracks, .list, .grid", shelfEl_);
+        answer.items.forEach((i) => list.append(shelfEl_._shelf.layout === "grid" ? card(i) : songRow(i, shelfEl_._shelf.layout === "tracks")));
+        shelfEl_._shelf.continuation = answer.continuation;
+      } else {
+        answer.shelves.forEach((s) => root.append(shelfEl(s)));
+        token = answer.continuation;
+      }
+      markPlaying(root);
+    },
+  };
+}
+
+async function checkMore() {
+  const main = $("#main");
+  if (!more || more.busy || main.scrollTop + main.clientHeight < main.scrollHeight - 600) return;
+  more.busy = true;
+  const current = more;
+  try { await current.load(); } catch (e) { console.warn("browse_more", e); }
+  current.busy = false;
+  if (more === current) setTimeout(checkMore, 50); // still at the bottom: keep going
+}
+
+/* ------------------------------------------------ Home and Explore */
+async function loadFeed(name, force = false) {
+  const f = FEEDS[name];
+  const feed = $(f.feed);
+  if (f.loaded && !force) { if (currentPage === name) setMore(feed, f.continuation); return; }
+  // A forced reload while one is running (sign-in changed): run it after.
+  if (f.busy) { if (force) f.again = true; return; }
+  f.loaded = false;
+  feed.replaceChildren(stateEl("loading"));
+  // Pages come from the API in Rust: no need to wait for the engine page.
+  f.busy = true;
+  const asked = ms();
+  dlog(`${name}: requested at ${asked} ms`);
+  try {
+    const page = await invoke("browse", { browseId: f.browseId, params: f.params });
+    const got = ms();
+    if (f.chips) drawChips(name, page.chips);
+    feed.replaceChildren(...page.shelves.map(shelfEl));
+    requestAnimationFrame(() => dlog(`${name}: answer after ${got - asked} ms, drawn ${page.shelves.length} shelves in ${ms() - got} ms (on screen at ${ms()} ms)`));
+    if (!page.shelves.length) feed.append(stateEl("error", "Nothing here right now."));
+    f.continuation = page.continuation;
+    f.loaded = true;
+    markPlaying(feed);
+    if (currentPage === name && !views.length) { setMore(feed, page.continuation); checkMore(); }
+  } catch (e) {
+    dlog(`${name}: failed after ${ms() - asked} ms: ${e}`, "WARN");
+    feed.replaceChildren(stateEl("error", `Couldn't load ${name === "home" ? "Home" : "Explore"}: ${e}`, () => loadFeed(name, true)));
+  } finally {
+    f.busy = false;
+    if (f.again) { f.again = false; loadFeed(name, true); }
+  }
+}
+
+/** Home's filter chips (Relax, Workout…): choosing one reloads Home with it. */
+function drawChips(name, chips) {
+  const f = FEEDS[name];
+  $(f.chips).replaceChildren(...chips.map((c) => h("button", {
+    class: `chip${c.selected ? " selected" : ""}`,
+    onclick: () => {
+      const off = c.selected; // clicking the chosen chip again clears it
+      f.params = off ? null : c.browse.params;
+      loadFeed(name, true);
+    },
+  }, c.text)));
+}
+
+/* ------------------------------------------------ the view page */
+async function openView(target, push = true) {
+  if (!target?.browseId) return;
+  closeNow(); // a link in the Now playing view opens its page behind it
+  if (push) views.push(target);
+  const token = ++viewToken;
+  more = null;
+  showSection("page-view");
+  const body = $("#view-body");
+  body.replaceChildren(stateEl("loading"));
+  try {
+    const page = await invoke("browse", { browseId: target.browseId, params: target.params ?? null });
+    if (token !== viewToken) return;
+    body.replaceChildren(
+      page.header ? heroEl(page.header) : null,
+      ...page.shelves.map(shelfEl));
+    if (!page.header && !page.shelves.length) body.append(stateEl("error", "Nothing here."));
+    markPlaying(body);
+    setMore(body, page.continuation);
+    checkMore();
+  } catch (e) {
+    if (token !== viewToken) return;
+    body.replaceChildren(stateEl("error", `Couldn't load this page: ${e}`, () => openView(target, false)));
+  }
+}
+
+function goBack() {
+  if (!$("#page-view").classList.contains("active")) return;
+  views.pop();
+  const previous = views[views.length - 1];
+  if (previous) openView(previous, false);
+  else { showSection(`page-${currentPage}`); if (FEEDS[currentPage]) loadFeed(currentPage); }
+}
+
+function wireMusic() {
+  $("#view-back").addEventListener("click", goBack);
+  $$("[data-refresh]").forEach((b) => b.addEventListener("click", () => loadFeed(b.dataset.refresh, true)));
+  $("#main").addEventListener("scroll", checkMore, { passive: true });
+  // Mouse back button and Alt+Left go back, like a browser.
+  window.addEventListener("mouseup", (e) => { if (e.button === 3) goBack(); });
+  document.addEventListener("keydown", (e) => { if (e.altKey && e.key === "ArrowLeft") goBack(); });
+}
+
+/** Signed in or out (not the first time it's known): reload what's on screen. */
+function engineChanged(previous) {
+  const signInChanged = previous.signedIn !== null && engine.signedIn !== null && previous.signedIn !== engine.signedIn;
+  if (!signInChanged) return;
+  Object.values(FEEDS).forEach((f) => { f.loaded = false; f.params = null; });
+  if (FEEDS[currentPage] && !views.length) loadFeed(currentPage, true);
+}
+
+/* ================================================================ player bar */
+function renderPlayer(s) {
+  player = s;
+  if (JSON.stringify(s.account ?? null) !== JSON.stringify(account)) {
+    account = s.account ?? null;
+    renderAccount();
+  }
+  const has = !!s.id;
+  $("#np-title").textContent = has ? s.title || "Unknown title" : "Nothing playing";
+  // Artist and album names open their pages, when the engine knows them.
+  const byline = has ? JSON.stringify([s.artist, s.links]) : "";
+  const npArtist = $("#np-artist");
+  if (npArtist.dataset.key !== byline) {
+    npArtist.dataset.key = byline;
+    const links = has ? s.links || [] : [];
+    npArtist.replaceChildren(...(links.length
+      ? links.flatMap((l, i) => [i ? " • " : "", ...runs([{ text: l.text, browse: { browseId: l.browseId, params: null } }])])
+      : [has ? s.artist || "" : ""]));
+  }
+  if (markPlaying.last !== s.id) { markPlaying.last = s.id; markPlaying(); }
+
+  const art = $("#np-art");
+  const cover = has ? (s.artwork || [])[0] : "";
+  if (cover !== art.dataset.src) {
+    art.dataset.src = cover || "";
+    art.style.backgroundImage = cover ? `url("${cover.replace(/"/g, "%22")}")` : "";
+    art.classList.toggle("has-art", !!cover);
+  }
+
+  // Like/dislike: only for a song, signed in (YouTube Music asks to sign in otherwise).
+  $("#np-like").hidden = !(has && engine.signedIn === true);
+  $("#btn-like").classList.toggle("on", s.like === "LIKE");
+  $("#btn-dislike").classList.toggle("on", s.like === "DISLIKE");
+  $("#btn-like").title = s.like === "LIKE" ? "Remove like" : "Like";
+  $("#btn-dislike").title = s.like === "DISLIKE" ? "Remove dislike" : "Dislike";
+
+  // Repeat cycles off → all → one, as YouTube Music's own button does.
+  const repeat = $("#btn-repeat");
+  const repeatIcon = s.repeat === "ONE" ? "repeat-once" : "repeat";
+  if (repeat.dataset.icon !== repeatIcon) drawIcon(repeat, repeatIcon);
+  repeat.classList.toggle("on", s.repeat === "ALL" || s.repeat === "ONE");
+  repeat.title = { ALL: "Repeat all", ONE: "Repeat one" }[s.repeat] || "Repeat off";
+  $("#btn-shuffle").classList.toggle("on", !!s.shuffle);
+  ["#btn-repeat", "#btn-shuffle"].forEach((sel) => { $(sel).disabled = !s.available; });
+
+  const mute = $("#btn-mute");
+  const muteIcon = (s.volume ?? 1) === 0 ? "volume-off" : "volume";
+  if (mute.dataset.icon !== muteIcon) drawIcon(mute, muteIcon);
+  mute.title = muteIcon === "volume-off" ? "Unmute" : "Mute";
+
+  renderNowCover();
+  if (renderPlayer.status !== s.status) {
+    renderPlayer.status = s.status;
+    const icon = $(".q-row.current .q-icon");
+    if (icon) drawIcon(icon, s.status === "Playing" ? "pause" : "play");
+  }
+
+  const playing = s.status === "Playing";
+  const play = $("#btn-play");
+  if (play.dataset.icon !== (playing ? "pause" : "play")) drawIcon(play, playing ? "pause" : "play");
+  play.title = playing ? "Pause" : "Play";
+  ["#btn-play", "#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = !s.available; });
+
+  const seek = $("#seek");
+  if (!seeking) {
+    seek.max = String(s.duration || 0);
+    seek.value = String(s.position || 0);
+    $("#time-pos").textContent = fmtTime(s.position);
+    setFill(seek);
+  }
+  $("#time-dur").textContent = fmtTime(s.duration);
+
+  const vol = $("#volume");
+  if (document.activeElement !== vol) {
+    vol.value = String(s.volume ?? 1);
+    setFill(vol);
+  }
+}
+
+function wirePlayer() {
+  $("#btn-play").addEventListener("click", () => call("player_command", { action: "toggle" }));
+  for (const action of ["like", "dislike", "repeat", "shuffle"]) {
+    $(`#btn-${action}`).addEventListener("click", () => call("player_command", { action }));
+  }
+  // The speaker mutes, and brings back the volume from before.
+  let unmuted = 1;
+  $("#btn-mute").addEventListener("click", () => {
+    const now = player?.volume ?? 1;
+    if (now > 0) unmuted = now;
+    call("player_command", { action: "volume", value: now > 0 ? 0 : unmuted || 1 });
+  });
+  $("#btn-expand").addEventListener("click", () => (nowOpen() ? closeNow() : openNow()));
+  $("#np-art").addEventListener("click", () => (nowOpen() ? closeNow() : openNow()));
+  $("#now-tabs").addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-tab]");
+    if (tab) showNowTab(tab.dataset.tab);
+  });
+  window.addEventListener("resize", () => placeNowInd(false));
+  $("#btn-prev").addEventListener("click", () => call("player_command", { action: "previous" }));
+  $("#btn-next").addEventListener("click", () => call("player_command", { action: "next" }));
+
+  // Seek: follow the drag locally, send once on release.
+  const seek = $("#seek");
+  seek.addEventListener("input", () => {
+    seeking = true;
+    $("#time-pos").textContent = fmtTime(Number(seek.value));
+    setFill(seek);
+  });
+  seek.addEventListener("change", () => {
+    call("player_command", { action: "seek", value: Number(seek.value) });
+    setTimeout(() => { seeking = false; }, 600);
+  });
+
+  // Volume: send while dragging, at most every 80 ms.
+  const vol = $("#volume");
+  let last = 0;
+  vol.addEventListener("input", () => {
+    setFill(vol);
+    const now = Date.now();
+    if (now - last > 80) { last = now; call("player_command", { action: "volume", value: Number(vol.value) }); }
+  });
+  vol.addEventListener("change", () => call("player_command", { action: "volume", value: Number(vol.value) }));
+
+  // Space plays/pauses unless you're typing; Ctrl+Q quits.
+  document.addEventListener("keydown", (e) => {
+    const typing = e.target instanceof HTMLInputElement && !["range", "checkbox", "radio"].includes(e.target.type);
+    // A focused button already reacts to Space by itself.
+    const onButton = e.target instanceof Element && e.target.closest("button, label");
+    if (e.key === "Escape" && nowOpen()) {
+      closeNow();
+    } else if (e.code === "Space" && !typing && !onButton) {
+      e.preventDefault();
+      if (player?.available) call("player_command", { action: "toggle" });
+    } else if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "q") {
+      e.preventDefault();
+      call("quit");
+    }
+  });
+}
+
+/* ================================================================ now playing
+   The ⌃ button's view: the cover large on the left, and YouTube Music's
+   tabs on the right. Up next is the engine's own queue (the "queue"
+   event); Related is a browse page named by the queue; Lyrics and
+   Comments come in later steps. */
+let queue = { items: [], chips: [], current: null };
+let nowTab = "upnext";
+let related = { id: null, el: null };
+
+const nowOpen = () => !$("#now").hidden;
+
+function openNow() {
+  const now = $("#now");
+  now._closing?.cancel();
+  now._closing = null;
+  if (!now.hidden) return;
+  now.hidden = false;
+  drawIcon($("#btn-expand"), "chevron-down");
+  $("#btn-expand").title = "Close the player";
+  renderNowCover();
+  showNowTab(nowTab);
+  $(".q-row.current")?.scrollIntoView({ block: "center" });
+  if (!reduceMotion()) {
+    now.animate([{ opacity: 0, transform: "translateY(28px)" }, { opacity: 1, transform: "none" }],
+      { duration: 280, easing: "cubic-bezier(.2,.9,.25,1)" });
+  }
+}
+
+function closeNow() {
+  const now = $("#now");
+  if (now.hidden || now._closing) return;
+  drawIcon($("#btn-expand"), "chevron-up");
+  $("#btn-expand").title = "Open the player";
+  if (reduceMotion()) { now.hidden = true; return; }
+  now._closing = now.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(28px)" }],
+    { duration: 180, easing: "ease-in" });
+  now._closing.onfinish = () => { now.hidden = true; now._closing = null; };
+}
+
+function renderNowCover() {
+  const cover = $("#now-cover");
+  const src = player?.id ? (player.artwork || [])[0] || "" : "";
+  if (cover.dataset.src === src) return;
+  cover.dataset.src = src;
+  cover.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
+  cover.classList.toggle("has-art", !!src);
+}
+
+/** The white line under the chosen tab slides to it. */
+function placeNowInd(animate = true) {
+  const tab = $(`.now-tab[data-tab="${nowTab}"]`);
+  const ind = $("#now-tab-ind");
+  if (!tab || !nowOpen()) return;
+  if (!animate) ind.style.transition = "none";
+  ind.style.left = `${tab.offsetLeft}px`;
+  ind.style.width = `${tab.offsetWidth}px`;
+  if (!animate) { ind.offsetHeight; ind.style.transition = ""; }
+}
+
+function showNowTab(name) {
+  const changed = name !== nowTab;
+  nowTab = name;
+  $$(".now-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  placeNowInd(changed);
+  const body = $("#now-body");
+  if (changed) body.scrollTop = 0;
+  if (name === "upnext") renderQueue();
+  else if (name === "related") renderRelated();
+  else if (name === "lyrics") body.replaceChildren(nowNote("music", "Lyrics", "Lyrics arrive in the next step."));
+  else body.replaceChildren(nowNote("info", "Comments", "Comments arrive in a later step."));
+}
+
+function nowNote(icon, title, text) {
+  return h("div", { class: "empty" }, h("div", { class: "empty-icon", icon }), h("h3", {}, title), h("p", {}, text));
+}
+
+function onQueue(q) {
+  queue = q || { items: [], chips: [], current: null };
+  if (!nowOpen()) return;
+  if (nowTab === "upnext") renderQueue();
+  if (nowTab === "related" && (queue.related?.browseId || null) !== related.id) renderRelated();
+}
+
+function renderQueue() {
+  const body = $("#now-body");
+  if (!queue.items.length) {
+    body.replaceChildren(nowNote("playlist", "Nothing in the queue", "Play a song, an album or a playlist."));
+    return;
+  }
+  const head = h("div", { class: "q-head" },
+    h("div", {}, h("div", { class: "q-from" }, queue.title || "Playing from"), h("div", { class: "q-src" }, queue.source || "")));
+  const chips = queue.chips.length
+    ? h("div", { class: "q-chips" }, queue.chips.map((c, i) => h("button", {
+      class: `chip${c.selected ? " selected" : ""}`,
+      onclick: () => call("player_command", { action: "queue_chip", value: i }),
+    }, c.text)))
+    : null;
+  const keep = body.scrollTop;
+  body.replaceChildren(head, chips, h("div", { class: "q-list" }, queue.items.map(qRow)));
+  body.scrollTop = keep;
+}
+
+/** A queue row. Clicking it plays it in the engine's queue; the current
+ * one plays or pauses. */
+function qRow(item, i) {
+  const current = i === queue.current;
+  return h("div", {
+    class: `q-row${current ? " current" : ""}`,
+    onclick: () => call("player_command", current ? { action: "toggle" } : { action: "queue_play", value: i }),
+  },
+  h("div", { class: "q-thumb" }, picture(item.thumbnail, "music"),
+    h("span", { class: "q-icon", icon: current && player?.status === "Playing" ? "pause" : "play" })),
+  h("div", { class: "q-text" },
+    h("div", { class: "q-title", title: item.title }, item.title),
+    h("div", { class: "q-sub runs" }, runs(item.subtitle))),
+  h("div", { class: "q-dur" }, item.duration || ""));
+}
+
+/** Related: the browse page the queue names for the current song, kept
+ * until the song changes. */
+async function renderRelated() {
+  const body = $("#now-body");
+  const target = queue.related;
+  if (!target) {
+    related = { id: null, el: null };
+    body.replaceChildren(nowNote("playlist", "Nothing related yet", "Play a song to see music like it."));
+    return;
+  }
+  if (related.id === target.browseId) {
+    if (related.el) body.replaceChildren(related.el);
+    return;
+  }
+  related = { id: target.browseId, el: null };
+  body.replaceChildren(stateEl("loading"));
+  try {
+    const page = await invoke("browse", { browseId: target.browseId, params: target.params });
+    if (related.id !== target.browseId) return;
+    related.el = h("div", { class: "related" }, page.shelves.map(shelfEl));
+    if (nowOpen() && nowTab === "related") body.replaceChildren(related.el);
+  } catch (e) {
+    if (related.id !== target.browseId) return;
+    related = { id: null, el: null };
+    if (nowOpen() && nowTab === "related") {
+      body.replaceChildren(stateEl("error", `Couldn't load related music: ${e}`, renderRelated));
+    }
+  }
+}
+
+/* ================================================================ debug page */
+const MAX_CONSOLE_LINES = 2000;
+
+function consoleLine(text) {
+  // "   12.345 INFO  message"
+  const m = /^(\s*[\d.]+)\s+(\w+)\s+([\s\S]*)$/.exec(text);
+  const div = document.createElement("div");
+  if (m) {
+    div.className = `l-${m[2]}`;
+    const t = document.createElement("span"); t.className = "t"; t.textContent = `${m[1].trim()} `;
+    const b = document.createElement("b"); b.textContent = `${m[2].padEnd(5)} `;
+    div.append(t, b, document.createTextNode(m[3]));
+  } else {
+    div.textContent = text;
+  }
+  return div;
+}
+
+function appendConsole(lines) {
+  const box = $("#console");
+  const frag = document.createDocumentFragment();
+  lines.forEach((l) => frag.append(consoleLine(l)));
+  box.append(frag);
+  while (box.childElementCount > MAX_CONSOLE_LINES) box.firstElementChild.remove();
+  if ($("#console-follow").checked) box.scrollTop = box.scrollHeight;
+}
+
+async function setupDebug() {
+  $('.nav-item[data-page="debug"]').hidden = false;
+  appendConsole(await invoke("debug_logs"));
+  await listen("log-line", (e) => appendConsole([e.payload]));
+  $$("[data-engine]").forEach((b) => b.addEventListener("click", () => call("debug_engine", { action: b.dataset.engine })));
+  $("#console-clear").addEventListener("click", () => { $("#console").innerHTML = ""; });
+  $("#console-copy").addEventListener("click", async () => {
+    const text = (await invoke("debug_logs")).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Older WebKitGTK: fall back to a hidden text area.
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.append(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+    }
+    const btn = $("#console-copy");
+    btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy all"; }, 1200);
+  });
+}
+
+/* ================================================================ start */
+async function start() {
+  drawIcons();
+  buildThemeGrid();
+
+  $$(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
+  window.addEventListener("resize", () => placeIndicator(false));
+  wireAccount();
+  $$("[data-link]").forEach((b) => b.addEventListener("click", () => call("open_external", { url: b.dataset.link })));
+  wireSettings();
+  wirePlayer();
+  wireMusic();
+  // First, before anything else is awaited: Home doesn't depend on it.
+  loadFeed("home");
+
+  info = await invoke("app_info");
+  dlog(`app_info answered at ${ms()} ms`);
+  $("#version").textContent = `v${info.version}${info.debug ? " · debug" : ""}`;
+  $("#about-version").textContent = `Version ${info.version}`;
+  settings = await invoke("get_settings");
+  applySettings();
+  if (info.debug) await setupDebug();
+
+  await listen("player-state", (e) => renderPlayer(e.payload));
+  await listen("queue", (e) => onQueue(e.payload));
+  onQueue(await invoke("get_queue"));
+  const setEngine = (status) => {
+    dlog(`engine status ${status.status}, signed in ${status.signedIn} (at ${ms()} ms)`, "DEBUG");
+    const previous = engine; engine = status; renderAccount(); engineChanged(previous);
+  };
+  await listen("engine-status", (e) => setEngine(e.payload));
+  setEngine(await invoke("engine_status"));
+  placeIndicator(false);
+  dlog(`start-up done at ${ms()} ms`);
+}
+
+start().catch((e) => console.error("Start-up failed", e));

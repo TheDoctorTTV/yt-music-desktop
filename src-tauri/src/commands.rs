@@ -1,0 +1,203 @@
+//! Tauri commands the custom UI calls with `invoke(...)`. Only the main
+//! window's local UI can call them (capabilities/default.json); the YouTube
+//! pages in the engine and sign-in windows can't.
+
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::json;
+use tauri::{AppHandle, State, Url};
+
+use crate::api::Api;
+use crate::app::{EngineStatus, Hub};
+use crate::music::{self, Browse, More, Page, Play};
+use crate::settings::{Settings, Store};
+use crate::{account, desktop, log, player};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    version: &'static str,
+    /// Debug build: show the Debug page.
+    debug: bool,
+    os: &'static str,
+}
+
+#[tauri::command]
+pub fn app_info() -> AppInfo {
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        debug: log::DEBUG_BUILD,
+        os: std::env::consts::OS,
+    }
+}
+
+#[tauri::command]
+pub fn engine_status(hub: State<'_, Arc<Hub>>) -> EngineStatus {
+    hub.status()
+}
+
+/// play, pause, toggle, next, previous, seek (seconds), volume (0..1).
+#[tauri::command]
+pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f64>) -> Result<(), String> {
+    player::action(&hub.engine, &action, value)
+}
+
+// ------------------------------------------------------------------ music (api.rs, music.rs)
+
+/// A browse page: Home (FEmusic_home), Explore (FEmusic_explore), a
+/// category, an album, a playlist or an artist.
+#[tauri::command]
+pub async fn browse(
+    app: AppHandle,
+    api: State<'_, Arc<Api>>,
+    browse_id: String,
+    params: Option<String>,
+) -> Result<Page, String> {
+    let target = Browse { kind: music::kind_of_id(&browse_id).into(), browse_id, params };
+    if !target.is_valid() {
+        return Err("Not a YouTube Music page".into());
+    }
+    let mut body = json!({ "browseId": target.browse_id });
+    if let Some(params) = &target.params {
+        body["params"] = params.clone().into();
+    }
+    let data = api.call("browse", body).await?;
+    crate::diag::save_reply(&app, &format!("browse-{}", target.browse_id), &data);
+    let parsing = std::time::Instant::now();
+    let page = music::page(&data, &target.browse_id);
+    crate::debug!(
+        "Parsed {} ({}): {} shelves, {} chips, header {}, more {}, in {} µs",
+        target.browse_id,
+        target.kind,
+        page.shelves.len(),
+        page.chips.len(),
+        page.header.is_some(),
+        page.continuation.is_some(),
+        parsing.elapsed().as_micros()
+    );
+    Ok(page)
+}
+
+/// The next part of a page (more Home shelves) or of a long track list.
+#[tauri::command]
+pub async fn browse_more(app: AppHandle, api: State<'_, Arc<Api>>, continuation: String) -> Result<More, String> {
+    if !music::valid_id(&continuation) {
+        return Err("Not a continuation token".into());
+    }
+    let data = api.call("browse", json!({ "continuation": continuation })).await?;
+    crate::diag::save_reply(&app, "browse-continuation", &data);
+    let more = music::more(&data);
+    crate::debug!(
+        "Parsed continuation: {} shelves, {} items, more {}",
+        more.shelves.len(),
+        more.items.len(),
+        more.continuation.is_some()
+    );
+    Ok(more)
+}
+
+/// The engine's queue, for the Now playing view's Up next tab. Changes
+/// arrive as the "queue" event.
+#[tauri::command]
+pub fn get_queue(hub: State<'_, Arc<Hub>>) -> music::Queue {
+    hub.queue()
+}
+
+/// Play a song, an album or a playlist in the engine's player.
+#[tauri::command]
+pub fn play(hub: State<'_, Arc<Hub>>, what: Play) -> Result<(), String> {
+    crate::api::play(&hub.engine, &what)
+}
+
+#[tauri::command]
+pub fn get_settings(store: State<'_, Store>) -> Settings {
+    store.get()
+}
+
+#[tauri::command]
+pub fn set_settings(store: State<'_, Store>, hub: State<'_, Arc<Hub>>, settings: Settings) -> Result<Settings, String> {
+    let saved = store.set(settings)?;
+    hub.set_discord(saved.discord);
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn sign_in(app: AppHandle) -> Result<(), String> {
+    account::open_sign_in(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn sign_out(app: AppHandle) -> Result<(), String> {
+    account::sign_out(&app).map_err(|e| e.to_string())
+}
+
+/// Open a web link (About page, GitHub) in the user's browser.
+#[tauri::command]
+pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    let parsed = Url::parse(&url).map_err(|e| e.to_string())?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+        return Err("Only web links can be opened".into());
+    }
+    desktop::open_url(&app, parsed.as_str());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+// ------------------------------------------------------------------ debug builds
+
+fn debug_only() -> Result<(), String> {
+    if log::DEBUG_BUILD {
+        Ok(())
+    } else {
+        Err("Only available in debug builds".into())
+    }
+}
+
+/// Every log line kept so far. Empty in release builds.
+#[tauri::command]
+pub fn debug_logs() -> Vec<String> {
+    log::lines()
+}
+
+/// A line from the UI (app.js `dlog`) for the log: page timing, errors.
+/// Ignored in release builds.
+#[tauri::command]
+pub fn debug_log(level: String, message: String) {
+    if !log::DEBUG_BUILD {
+        return;
+    }
+    let level = match level.as_str() {
+        "WARN" => "WARN",
+        "DEBUG" => "DEBUG",
+        _ => "INFO",
+    };
+    let message: String = message.chars().filter(|c| !c.is_control() || *c == '\n').take(4000).collect();
+    log::write(level, format!("UI: {message}"));
+}
+
+/// show, hide or reload the hidden engine window.
+#[tauri::command]
+pub fn debug_engine(hub: State<'_, Arc<Hub>>, action: String) -> Result<(), String> {
+    debug_only()?;
+    crate::info!("Debug: engine {action}");
+    let result = match action.as_str() {
+        "show" => hub.engine.show(),
+        "hide" => hub.engine.hide(),
+        "reload" => hub.engine.navigate(Url::parse(player::HOME).expect("valid URL")),
+        _ => return Err(format!("Unknown engine action: {action}")),
+    };
+    let status = hub.status();
+    crate::info!(
+        "Engine: {} at {}, visible {}, signed in {:?}",
+        status.status,
+        hub.engine.url().map(|u| u.to_string()).unwrap_or_default(),
+        hub.engine.is_visible().unwrap_or(false),
+        status.signed_in
+    );
+    result.map_err(|e| e.to_string())
+}

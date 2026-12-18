@@ -2,22 +2,104 @@
 
 ## How it works
 
+Three windows (WebKitGTK on Linux, WebView2 on Windows):
+
 ```
- YouTube Music page (WebKitGTK on Linux, WebView2 on Windows)
-   │  injected: js/lyrics.js, js/discord-settings.js, js/shortcuts.js
-   │
-   │  every 500 ms app.rs runs js/player.js and gets the player state back
+ main    custom UI (ui/), the only window you see
+   ▲ events: player-state, engine-status, log-line
+   │ invoke(): commands.rs (pages, play, player controls, settings, sign-in, debug)
    ▼
- Hub (app.rs) ─┬─► mpris.rs    Linux media controls + artwork cache
-               ├─► lyrics.rs   provider lookups → window.__ytmdLyrics.receive()
-               └─► discord.rs  Discord IPC on its own thread
+ Rust ── api.rs + music.rs: internal API calls (HTTPS, engine's cookies) → pages, account
+   │
+ Rust ── Hub (app.rs) ─┬─► mpris.rs    Linux media controls + artwork cache
+   │                   ├─► lyrics.rs   provider lookups (shown again in milestone 5)
+   │                   └─► discord.rs  Discord IPC on its own thread
+   │ every 500 ms: run js/player.js, read the result
+   ▼
+ engine  music.youtube.com, always hidden: cookies, playback
+ signin  Google's sign-in page, only while you sign in (account.rs)
 ```
 
-The page never calls into Rust: the app only runs scripts in it and reads
-their results. So the website gets no access to Tauri commands. Media
-control commands (play, seek, volume…) are small scripts run in the page.
+- **The YouTube pages never call into Rust.** Only the main window's local
+  UI may (`capabilities/default.json`). The engine is only read and driven:
+  the app runs scripts in it, and player controls are small scripts too.
+- **Sign-in** opens Google's own page in the `signin` window with
+  YouTube Music's sign-in link. When it redirects to `music.youtube.com`, the
+  window closes and the engine reloads. All windows share one profile, so
+  the engine gets the cookies. YouTube Music's interface is never shown.
+- **API calls are made by Rust** (`api.rs`), not by the engine page:
+  - At startup, alongside the engine, Rust downloads the music.youtube.com
+    page and reads its `ytcfg` (API key, client name and version, client
+    context, visitor ID, signed in or not). It reads only until the config
+    is complete (about the first 100 KB) and then stops: signed in, the
+    rest of the page is over 1 MB of YouTube's own copy of Home. This config is kept for 6 hours,
+    and fetched again after sign-in or sign-out, or when YouTube refuses a
+    request (HTTP 400/401/403, retried once).
+  - Each request sends the engine web view's own cookies
+    (`cookies_for_url`, read on a blocking thread) and, when signed in, the
+    `SAPISIDHASH` header YouTube Music's page sends. So requests act as the
+    signed-in account without going through the page.
+  - Why not through the engine page: that page spends seconds starting
+    YouTube Music's own app after it loads, and requests made inside it
+    waited behind that (the debug log showed Home ready in the page after
+    ~1.2 s but read out after ~4.6 s).
+  - Signed in or not is known from the config first, then from the engine
+    page once its `ytcfg` is filled in (`signInKnown` in `js/player.js`;
+    before that `LOGGED_IN` reads as false). A change between two known
+    values drops the config and the account and reloads Home or Explore.
+- **Account:** the bottom of the sidebar shows Sign in, or once signed in
+  your photo and name with a Sign out menu, from the `account/account_menu`
+  API call (the one YouTube Music's own account menu makes).
+- **Pages (Home, Explore, albums, playlists, artists)** come from the
+  `browse` API call. Covers in shelves are always square, as in YouTube
+  Music; video thumbnails are cropped to fit. Speed dial comes in YouTube's
+  newer "view model" format (`musicGridCarouselShelfViewModel` with
+  `lockupViewModel` tiles) and is drawn as YouTube Music does: pages of
+  two rows that fill the width (up to 6 tiles a row, fewer in a narrow
+  window), each page read row by row, the title on the picture, the arrows
+  turning a page, plus its History button.
+- **Wide screens:** pages keep to a centred column at most 1320 px wide,
+  instead of stretching rows of covers across the window. `music.rs` turns YouTube's large JSON into small shapes
+  (Page → Shelf → Item) for the UI; it's the only file that knows YouTube's
+  JSON layout. Home loads more shelves as you scroll. The UI asks for Home
+  first thing at startup, without waiting for the engine.
+- **Player bar:** like/dislike (signed in), volume (the slider opens on
+  hover; the speaker mutes), repeat (off/all/one), shuffle, and ⌃ for the
+  Now playing view. Repeat, shuffle and like press YouTube Music's own
+  buttons in the engine (`player::action`), and their state is read back
+  from its store and like button by `js/player.js`.
+- **Now playing view** (⌃, the cover, Esc closes): the cover large on the
+  left and YouTube Music's tabs on the right.
+  - **Up next** is the engine's own queue. `js/player.js` reports a queue
+    key (every video ID in order and which one plays); when it changes,
+    `app.rs` reads the queue with `js/queue.js`, `music::queue` shapes it,
+    and the UI gets a `queue` event (`get_queue` when it starts). Clicking a
+    song or a chip presses that item in the engine, so its queue, shuffle
+    and autoplay stay in charge.
+  - **Related** is the browse page the queue names for the song
+    (`MPTRt_…`), loaded once per song.
+  - **Lyrics** and **Comments** come in the next steps.
+- **Playing** (`js/play.js`, the one thing the UI still needs the engine
+  page for) sends YouTube Music's own app a `yt-navigate` event
+  with a watch endpoint, as its own links do, so the song starts in place
+  without reloading the page. Clicking a cover or title opens its page; the
+  Play button on hover plays it. Artist and album names, also in the player
+  bar, open their pages. Back (or the mouse's back button, or Alt+Left)
+  returns to the previous page.
+- **Untrusted data:** everything from YouTube is drawn as text, never HTML.
+  IDs are checked before they go back to the engine, and pictures only come
+  from Google's image hosts (`player::allowed_image_url`).
+- **Closing the main window quits**, hidden engine included.
+- Settings (theme, sidebar side, Discord) are saved in `settings.json` in
+  the app's config folder.
+- The Settings page uses the SmartHome app's layout: a centred title and
+  collapsible cards (Theme; General with the sidebar side and Discord Rich
+  Presence). Cards slide open and shut and remember which are open; the
+  Sidebar dropdown is the same themed dropdown. Reduced motion turns the
+  animations off.
 
-Code lives in `src-tauri/`: Rust in `src/`, the injected scripts in `js/`.
+Code lives in `src-tauri/`: Rust in `src/`, the UI in `ui/`, scripts run in
+the engine in `js/`. The plan for the rest of 2.0 is in PLAN-2.0.md.
 
 ## Building
 
@@ -64,27 +146,55 @@ unrelated AUR package. The executable is still `youtube-music-desktop`.
 
 Cross-built from Linux with cargo-xwin: one portable `.exe`, no installer.
 It uses the WebView2 runtime that comes with Windows 10 and 11. Windows
-media controls come from WebView2 itself, so `mpris.rs` is Linux only.
+media controls come from WebView2 itself, so `mpris.rs` is Linux only
+(native SMTC is planned). Every window starts WebView2 with the same flags
+(`desktop::WEBVIEW2_ARGS`): wry's defaults plus
+`--autoplay-policy=no-user-gesture-required`, because the hidden engine never
+gets a click and would otherwise refuse to start a song.
 
 ## Development
 
-`./run-local.sh` builds what changed and starts the app with `--debug`. The
-output also goes to `/tmp/ytmd-local.log`. Extra arguments go to the app.
-Close any installed copy first; only one copy runs at a time.
+`./run-local.sh` builds what changed and starts a debug build. The output
+also goes to `/tmp/ytmd-local.log`. Close any installed copy first; only one
+copy runs at a time.
 
-### Flags
+### Debug builds
 
-- `--debug`: log page loads, Discord and lyric lookups (not lyric text).
-  On Windows there's no console, so it only shows when started from one.
-- `--menubar`: show the App menu. App → Graphics diagnostics opens
-  `webkit://gpu` (Linux) or `edge://gpu` (Windows).
+```sh
+./build-linux.sh --debug     # dist/YouTube-Music-Desktop-<version>-debug-x86_64.AppImage
+./build-windows.sh --debug   # dist/YouTube-Music-Desktop-<version>-debug.exe
+```
 
-Shortcuts: F5 reloads, Alt+Left goes back, Ctrl+Q quits.
+`--debug` turns on the Cargo feature `debug-page`. A debug build has:
+
+- a **Debug page** in the sidebar: buttons to show, hide or reload the
+  hidden engine window, and the **Console** (live log, Copy all). There's
+  no separate info panel: everything is in the log;
+- full logging (`info!`/`debug!` in `log.rs`) to the terminal and the
+  Console. Each line starts with seconds since the process started.
+
+What the log records:
+
+| Area | Lines |
+|---|---|
+| System (`diag.rs`, at startup) | App and Tauri version, web view version (WebKitGTK/WebView2), OS and kernel, CPU and threads, memory, each GPU with its driver, session type and desktop, the display variables `desktop.rs` set, executable or AppImage path, config/data/cache folders, locale |
+| Startup | Settings loaded, main window created, engine window created, setup done, UI page loaded |
+| Engine page | Load started/finished and how long it took; the page's own timing (DNS, connect, first byte, DOM ready, load), resource counts and sizes, the slowest downloads, whether `ytcfg` and the YouTube Music app are there; status changes with the reason; URL changes; slow or lost poll answers |
+| Player | Track changes (ID, title, artist, length, album), play state changes, player actions from the UI, Play requests, each queue read (items, which plays, where autoplay starts, source, chips, Related found) |
+| API (`api.rs`) | Config fetched: time, how much of the page was read, cookie count, client version, signed in, visitor ID; config dropped and why. Each request: body, then done with time for the config, reading cookies, server, download and JSON parse, reply size, HTTP status; refused requests with the start of YouTube's answer; parse results (shelves, chips, header) and parse time |
+| UI (`app.js` `dlog`, the `debug_log` command) | Script start, DOMContentLoaded, start-up done; Home/Explore requested, answer time and draw time; failed commands, script errors and unhandled rejections |
+| Parser (`music.rs`) | Sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse` reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
+| Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups (not lyric text) |
+
+Release builds have neither: they only print warnings, and the Debug page
+isn't in them at all. CI builds release files only.
+
+Shortcuts: Space plays/pauses, Ctrl+Q quits.
 
 ### Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric matching
+cd src-tauri && cargo test                      # Discord IPC, lyric matching, music.rs parsing, api.rs config and signing
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```
@@ -92,6 +202,19 @@ dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-
 The integration test needs Python 3, gdbus, a display and network access. It
 uses a temporary profile and private D-Bus session, and also checks that
 WebKit doesn't register a second media player next to ours.
+
+## UI conventions
+
+- **Themes.** All colours come from `--bg`, `--deep`, `--accent`,
+  `--accent2`, `--tile` (`ui/style.css`). Use only these in new elements.
+  A theme card carries its own `data-theme`, so it draws in that theme.
+- **Icons** are [Tabler Icons](https://github.com/tabler/tabler-icons)
+  (outline, MIT, credited at the top of `ui/index.html` and next to `ICONS`
+  in `ui/app.js`). Each is pasted as its inner `<path>`s, without Tabler's own
+  attributes or the empty first path; size, colour and stroke come from
+  `style.css` (stroke width 2, round caps and joins). To add one, copy the
+  paths from `icons/outline/<name>.svg` in that repo into `ICONS`, then use
+  `<span data-icon="name">`.
 
 ## Linux display and GPU rendering
 
@@ -118,7 +241,8 @@ in `~/.cache/net.thedoctorttv.ytmusicdesktop/artwork/`. The page bridge is
 
 ### Lyrics
 
-In the Lyrics tab, pick a source: Auto (default), LRCLIB, SimpMusic, KuGou,
+*Not shown in 2.0 milestone 1: lyrics move to the side panel in milestone 5.*
+The lookups below are unchanged. In the Lyrics tab, pick a source: Auto (default), LRCLIB, SimpMusic, KuGou,
 Lyrics.ovh, Genius, or YouTube Music. Timestamps come from LRCLIB, SimpMusic,
 or KuGou and are only used if at least 60% of lines match. Click a timed line
 to seek. The sync animation can be turned off in the panel.
@@ -128,7 +252,7 @@ Code: `js/lyrics.js` (panel) and `src/lyrics.rs` (providers).
 
 ### Discord Rich Presence
 
-Off by default. Turn it on in YouTube Music's Settings → General. Needs the
+Off by default. Turn it on in Settings → General → Discord Rich Presence. Needs the
 Discord desktop client running (also the Flatpak or Snap one on Linux);
 talks over local IPC.
 
@@ -141,7 +265,9 @@ keys `yt-music-playing` and `yt-music-paused`. Fallback art uses key
 
 Linux: `~/.local/share/net.thedoctorttv.ytmusicdesktop/`. Windows:
 `%LOCALAPPDATA%\net.thedoctorttv.ytmusicdesktop\`. The window size and
-position are saved there too. The AppImage, Arch package and dev build share
+position are saved there too (the engine and sign-in windows are left out
+of that). Settings are in `~/.config/net.thedoctorttv.ytmusicdesktop/settings.json`
+(Windows: `%APPDATA%\net.thedoctorttv.ytmusicdesktop\`). The AppImage, Arch package and dev build share
 it. The 1.x (Qt/Chromium) profile isn't carried over: sign in again.
 
 ## Releases

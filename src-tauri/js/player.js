@@ -36,9 +36,30 @@
       `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
   }
   candidates.push(...videoThumbs);
+  // Artist and album names in the page's player bar, with the page each opens.
+  const links = [...(document.querySelectorAll?.('ytmusic-player-bar .byline a') || [])].map((a) => {
+    const m = /(?:channel|browse)\/([\w-]+)/.exec(a.getAttribute('href') || '');
+    return m ? {text: (a.textContent || '').trim(), browseId: m[1]} : null;
+  }).filter(Boolean);
+  // YouTube Music's own player state (its Redux-style store): repeat and
+  // shuffle. The like status is on the player bar's like buttons.
+  const queueState = document.querySelector('ytmusic-player-queue')?.queue?.store?.getState?.()?.queue;
+  const bar = document.querySelector('ytmusic-player-bar');
+  // The queue as the page shows it (js/queue.js reads the details only when
+  // this key changes): every video ID in order, and which one is playing.
+  const seenWrappers = new Set();
+  const queueItems = [...document.querySelectorAll('ytmusic-player-queue-item')].filter((e) => {
+    const wrapper = e.closest('ytmusic-playlist-panel-video-wrapper-renderer');
+    if (!wrapper) return true;
+    if (seenWrappers.has(wrapper)) return false;
+    seenWrappers.add(wrapper);
+    return true;
+  });
+  const queueKey = queueItems.map((e) => e.data?.videoId || '?').join(',') +
+    '|' + queueItems.findIndex((e) => e.hasAttribute('selected'));
   return {
     id, title: meta?.title || data.title || '',
-    artist: meta?.artist || data.author || '', album: meta?.album || '',
+    artist: meta?.artist || data.author || '', album: meta?.album || '', links,
     // MediaSession can still describe the previous song after video_id changes.
     // Keep lookup metadata paired with the player data that supplied the ID.
     lyricsTitle: data.video_id === id ? data.title || '' : '',
@@ -54,7 +75,12 @@
     lyricsSource: document.querySelector('#ytmd-lyrics-source')?.value || 'auto',
     lyricsOpen: !!lyricsTab?.getClientRects?.().length ||
       !!document.querySelector('#ytmd-standalone-panel[data-open]'),
-    // Set by shortcuts.js on Ctrl+Q.
-    quit: globalThis.__ytmdQuitRequested === true
+    signedIn: globalThis.ytcfg?.get?.('LOGGED_IN') === true,
+    // Until ytcfg is filled in, LOGGED_IN is missing and signedIn means nothing.
+    signInKnown: typeof globalThis.ytcfg?.get?.('LOGGED_IN') === 'boolean',
+    repeat: queueState?.repeatMode || 'NONE',
+    shuffle: !!queueState?.shuffleEnabled,
+    like: bar?.querySelector('ytmusic-like-button-renderer')?.getAttribute('like-status') || 'INDIFFERENT',
+    queueKey
   };
 })()

@@ -106,10 +106,11 @@ pub struct Mpris {
 }
 
 impl Mpris {
-    pub fn start(window: WebviewWindow, cache: PathBuf) -> Self {
+    /// `engine` plays the music; `main` is the window Raise and Quit act on.
+    pub fn start(engine: WebviewWindow, main: WebviewWindow, cache: PathBuf) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = run(window, cache, rx).await {
+            if let Err(e) = run(engine, main, cache, rx).await {
                 crate::warn!("Could not register MPRIS on the session bus: {e}");
             }
         });
@@ -122,7 +123,8 @@ impl Mpris {
 }
 
 async fn run(
-    window: WebviewWindow,
+    engine: WebviewWindow,
+    main: WebviewWindow,
     cache: PathBuf,
     mut rx: mpsc::UnboundedReceiver<PlayerState>,
 ) -> zbus::Result<()> {
@@ -130,8 +132,8 @@ async fn run(
     let shared = Arc::new(Mutex::new(Shared::default()));
     let conn = zbus::connection::Builder::session()?
         .name(BUS_NAME)?
-        .serve_at(PATH, Root { window: window.clone() })?
-        .serve_at(PATH, Player { shared: shared.clone(), window })?
+        .serve_at(PATH, Root { window: main })?
+        .serve_at(PATH, Player { shared: shared.clone(), window: engine })?
         .build()
         .await?;
     let http = reqwest::Client::builder()
@@ -140,6 +142,7 @@ async fn run(
         .build()
         .unwrap_or_default();
     let ctx = Arc::new(Context { conn, shared, cache, http });
+    crate::info!("MPRIS registered as {BUS_NAME}");
     while let Some(state) = rx.recv().await {
         update(&ctx, state).await;
     }

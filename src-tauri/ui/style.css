@@ -1,0 +1,573 @@
+/* YouTube Music Desktop: custom UI. Based on the smarthome app's styles and
+   the TheDoctor design template. All colours come from the five theme
+   variables (--bg, --deep, --accent, --accent2, --tile); use only these. */
+
+/* ------------------------------------------------------------ themes */
+[data-theme="amethyst"] { --bg:#35233f; --deep:#2a1a33; --accent:#a21cf0; --accent2:#6a21c4; --tile:#3d2a4a; }
+[data-theme="cobalt"]   { --bg:#1f2a3c; --deep:#182131; --accent:#2b8cf0; --accent2:#2c5fbf; --tile:#25334a; }
+[data-theme="ruby"]     { --bg:#40262d; --deep:#331d23; --accent:#e5435d; --accent2:#b02e48; --tile:#4a2c34; }
+[data-theme="graphite"] { --bg:#2b2b2f; --deep:#222226; --accent:#8d8d97; --accent2:#5d5d66; --tile:#333338; }
+[data-theme="evergreen"]{ --bg:#1f3329; --deep:#182820; --accent:#25a862; --accent2:#1c7a48; --tile:#253d31; }
+[data-theme="lagoon"]   { --bg:#1d3536; --deep:#162a2b; --accent:#1fb3a3; --accent2:#187f77; --tile:#233f40; }
+[data-theme="amber"]    { --bg:#3a2f1f; --deep:#2e2518; --accent:#d99a14; --accent2:#946914; --tile:#443725; }
+[data-theme="rose"]     { --bg:#3d2433; --deep:#311c29; --accent:#e8508f; --accent2:#ae386a; --tile:#472a3b; }
+[data-theme="ember"]    { --bg:#3b2a22; --deep:#2f211b; --accent:#ee6a24; --accent2:#b24d1b; --tile:#453128; }
+[data-theme="midnight"] { --bg:#0e1b30; --deep:#0a1426; --accent:#2f6fe8; --accent2:#264d8f; --tile:#132340; }
+
+:root {
+  --text: #ffffff;
+  --muted: rgba(255,255,255,.62);
+  --faint: rgba(255,255,255,.4);
+  --line: rgba(255,255,255,.13);
+  --shadow: 0 3px 10px rgba(0,0,0,.35);
+  --ok: #3ddc84;
+  --warn: #f2c14e;
+  --bad: #ff6b7a;
+  --radius: 999px;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); transition: background .25s; }
+/* App layout: everything above the player bar, which is always visible. */
+body { display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+/* App feel: no text selection or image dragging, except where you type
+   and in the console. -webkit- is needed for WebKitGTK. */
+body { -webkit-user-select: none; user-select: none; }
+input, .console { -webkit-user-select: text; user-select: text; }
+img, svg { -webkit-user-drag: none; }
+button, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+/* Every icon is a Tabler outline icon: stroke only, coloured by the text. */
+[data-icon] svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+/* Dark scrollbars that match the theme. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.28); }
+
+.app { display: flex; min-height: 0; grid-row: 1; grid-column: 1; }
+/* Settings → Layout: sidebar on the right. */
+body[data-side="right"] .app { flex-direction: row-reverse; }
+
+/* ------------------------------------------------------------ sidebar */
+.nav {
+  width: 220px; flex: none; background: var(--deep); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; padding: 22px 14px 16px; overflow-y: auto;
+}
+body[data-side="right"] .nav { border-right: 0; border-left: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 22px; }
+.brand-icon { width: 44px; height: 44px; flex: none; object-fit: contain; }
+.brand-name { font-size: 15px; font-weight: 600; line-height: 1.2; }
+.ver { font-size: 11px; color: var(--muted); }
+
+.tabs { flex: 1; display: flex; flex-direction: column; gap: 6px; position: relative; }
+.nav-spacer { flex: 1; min-height: 16px; }
+.nav-item {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px;
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--muted);
+  font-size: 13.5px; cursor: pointer; text-align: left; transition: background .15s, color .25s;
+}
+.nav-item:hover { background: rgba(255,255,255,.06); color: var(--text); }
+.nav-item.active, .nav-item.active:hover { background: transparent; color: #fff; }
+/* Sliding accent pill behind the active item (placeIndicator in app.js). */
+.nav-ind {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0;
+  border-radius: var(--radius); background: var(--accent); box-shadow: var(--shadow);
+  pointer-events: none; opacity: 0;
+  transition: top .28s cubic-bezier(.3,1.3,.5,1), height .28s, width .28s, opacity .2s;
+}
+.nav-ind.ready { opacity: 1; }
+.nav-item.pop .ni-icon svg { animation: ni-pop .45s cubic-bezier(.3,1.6,.5,1); }
+@keyframes ni-pop { 0% { transform: scale(.8); } 60% { transform: scale(1.12); } 100% { transform: none; } }
+.ni-icon { display: grid; place-items: center; }
+
+.account { padding: 14px 0 0; border-top: 1px solid var(--line); margin-top: 12px; }
+.account .sign-in { width: 100%; height: 38px; font-size: 13.5px; }
+.me { position: relative; }
+.me-btn {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border: 0;
+  border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; transition: background .15s;
+}
+.me-btn:hover, .me-btn[aria-expanded="true"] { background: rgba(255,255,255,.07); }
+.me-photo {
+  width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--accent2) center / cover no-repeat;
+  display: grid; place-items: center; font-weight: 600; font-size: 14px; box-shadow: var(--shadow);
+}
+.me-text { min-width: 0; display: flex; flex-direction: column; }
+.me-name, .me-handle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-name { font-size: 13px; font-weight: 600; }
+.me-handle { font-size: 11px; color: var(--muted); }
+/* The menu opens above the button, like a small card. */
+.me-menu {
+  position: absolute; z-index: 10; left: 0; right: 0; bottom: calc(100% + 8px); padding: 10px; border-radius: 16px;
+  background: var(--tile); border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(0,0,0,.45);
+  animation: fade .15s ease;
+}
+.me-menu .btn { width: 100%; }
+
+/* ------------------------------------------------------------ pages */
+main { flex: 1; min-width: 0; overflow-y: auto; padding: 28px 40px 40px; }
+/* Pages keep to a centred column on wide screens, as YouTube Music does,
+   instead of stretching rows of covers across the whole window. */
+.page { display: none; animation: fade .18s ease; max-width: 1320px; margin: 0 auto; }
+.page.active { display: block; }
+@keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.body { max-width: 880px; margin: 0 auto; }
+.body.wide { max-width: 1100px; }
+
+/* Banner: the page header, as on the smarthome app's Home. */
+.banner {
+  display: flex; align-items: center; gap: 14px 18px; padding: 16px 20px 16px 24px; flex-wrap: wrap;
+  border-radius: 22px; box-shadow: var(--shadow); margin-bottom: 22px;
+  background: color-mix(in srgb, var(--accent) 55%, var(--tile));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.banner h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: .2px; }
+.banner .status-pill { margin-left: auto; border-color: rgba(255,255,255,.3); color: rgba(255,255,255,.85); }
+
+.empty { text-align: center; color: var(--muted); padding: 60px 20px; max-width: 520px; margin: 0 auto; }
+.empty h3 { color: var(--text); font-size: 18px; font-weight: 600; margin: 14px 0 6px; }
+.empty p { margin: 0 0 18px; line-height: 1.5; }
+.empty-icon { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; background: var(--tile); color: var(--accent); }
+.empty-icon svg { width: 30px; height: 30px; }
+
+.sub { font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; color: var(--muted); margin: 26px 0 12px; }
+.sub:first-child { margin-top: 4px; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+.muted { color: var(--muted); }
+
+.banner .banner-btn { margin-left: auto; border-color: rgba(255,255,255,.35); }
+
+/* ------------------------------------------------------------ music pages */
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin: -6px 0 20px; }
+.chip {
+  height: 32px; padding: 0 15px; border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--tile); font-size: 12.5px; cursor: pointer; transition: background .15s, filter .15s;
+}
+.chip:hover { filter: brightness(1.15); }
+.chip.selected { background: var(--accent); border-color: transparent; }
+
+.shelf { margin: 0 0 32px; }
+.shelf-head { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 14px; }
+.shelf-head h3 { margin: 0; font-size: 19px; font-weight: 600; }
+.strap { font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 3px; }
+.shelf-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.round-btn {
+  width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--tile);
+  display: grid; place-items: center; cursor: pointer; transition: filter .15s;
+}
+.round-btn:hover { filter: brightness(1.2); }
+.round-btn svg { width: 16px; height: 16px; }
+
+/* Pictures: the theme tile with an icon until the image has loaded. */
+.pic { position: relative; display: block; width: 100%; height: 100%; background: var(--tile); color: var(--faint); }
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s, transform .25s; }
+.pic.loaded img { opacity: 1; }
+.pic-icon { position: absolute; inset: 0; display: grid; place-items: center; }
+.pic.loaded .pic-icon { display: none; }
+
+/* Covers: a row that scrolls sideways (carousel) or wraps (grid). Every
+   cover is square, as in YouTube Music; video thumbnails are cropped. */
+.carousel {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 172px; gap: 18px;
+  overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; padding-bottom: 4px;
+}
+.carousel::-webkit-scrollbar { display: none; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 24px 18px; }
+/* Speed dial: two rows of square tiles; --cols of them fill the width
+   (speedDial in app.js). The title sits on the picture over a dark fade. */
+.carousel.speed-dial {
+  grid-template-rows: repeat(2, auto); gap: 14px; scroll-snap-type: x mandatory;
+  grid-auto-columns: calc((100% - (var(--cols, 6) - 1) * 14px) / var(--cols, 6));
+}
+.card.dial .cover { border-radius: 12px; }
+.card.dial .cover::after {
+  content: ""; position: absolute; inset: 45% 0 0; pointer-events: none;
+  background: linear-gradient(to top, rgba(0,0,0,.78), transparent);
+}
+.dial-title {
+  position: absolute; left: 10px; right: 10px; bottom: 9px; z-index: 1; pointer-events: none;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 12.5px; font-weight: 600; line-height: 1.3; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+.card.dial .cover-play { z-index: 2; right: 8px; top: 8px; bottom: auto; width: 36px; height: 36px; }
+
+.card { min-width: 0; scroll-snap-align: start; }
+.cover {
+  position: relative; aspect-ratio: 1; border-radius: 16px; overflow: hidden; cursor: pointer; box-shadow: var(--shadow);
+}
+.cover .pic-icon svg { width: 34px; height: 34px; }
+.card.round .cover { border-radius: 50%; }
+.cover:hover img { transform: scale(1.04); }
+.cover-play {
+  position: absolute; right: 10px; bottom: 10px; width: 42px; height: 42px; border-radius: 50%; border: 0;
+  background: var(--accent); display: grid; place-items: center; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.45);
+  opacity: 0; transform: translateY(6px); transition: opacity .15s, transform .15s, filter .15s;
+}
+.card.round .cover-play { right: 50%; bottom: 50%; transform: translate(50%, 50%) scale(.9); }
+.cover:hover .cover-play, .cover-play:focus-visible { opacity: 1; transform: none; }
+.card.round .cover:hover .cover-play { transform: translate(50%, 50%); }
+.cover-play:hover { filter: brightness(1.12); }
+.cover-play svg, .thumb-play svg, .index-play svg, .btn-fill svg { width: 18px; height: 18px; fill: currentColor; }
+.card-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin-top: 10px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
+  font-size: 13.5px; font-weight: 600; line-height: 1.35;
+}
+.card.round .card-title, .card.round .card-sub { text-align: center; margin-left: auto; margin-right: auto; }
+.card-title:hover { text-decoration: underline; }
+.card-sub {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin-top: 3px; font-size: 12.5px; color: var(--muted); line-height: 1.4;
+}
+/* Names inside text that open a page. */
+.link { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.link:hover { color: var(--text); text-decoration: underline; }
+
+/* Song rows: list shelves (several columns) and album/playlist tracks. */
+.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 18px; }
+.tracks { display: flex; flex-direction: column; gap: 2px; }
+.song {
+  display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px 10px; border-radius: 12px;
+  cursor: pointer; transition: background .12s;
+}
+.song:hover { background: rgba(255,255,255,.06); }
+.song.unavailable { opacity: .45; }
+.song.now { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.song.now .song-title { color: color-mix(in srgb, var(--accent) 45%, #fff); }
+.thumb { position: relative; width: 46px; height: 46px; flex: none; border-radius: 10px; overflow: hidden; }
+.thumb.round { border-radius: 50%; }
+.thumb-play {
+  position: absolute; inset: 0; border: 0; background: rgba(0,0,0,.5); display: grid; place-items: center;
+  cursor: pointer; opacity: 0; transition: opacity .12s;
+}
+.song:hover .thumb-play { opacity: 1; }
+.song-index { width: 30px; flex: none; display: grid; place-items: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.song-index > * { grid-area: 1 / 1; }
+.index-play { border: 0; background: none; display: grid; place-items: center; cursor: pointer; opacity: 0; padding: 0; }
+.song:hover .song-index span { opacity: 0; }
+.song:hover .index-play { opacity: 1; }
+.song-text { flex: 1; min-width: 0; }
+.song-title, .song-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-title { font-size: 13.5px; font-weight: 600; }
+.song-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.song-dur { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tracks .song { padding: 8px 12px; }
+
+/* Explore's moods and genres: buttons with a coloured stripe. */
+.categories { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.category {
+  position: relative; overflow: hidden; height: 46px; padding: 0 14px 0 20px; border: 0; border-radius: 12px;
+  background: var(--tile); text-align: left; font-size: 13px; font-weight: 600; cursor: pointer;
+  box-shadow: var(--shadow); white-space: nowrap; text-overflow: ellipsis; transition: filter .15s;
+}
+.category::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--stripe, var(--accent)); }
+.category:hover { filter: brightness(1.18); }
+
+/* Album, playlist and artist headers. */
+.view-bar { margin-bottom: 18px; }
+.hero { display: flex; align-items: flex-end; gap: 28px; margin-bottom: 30px; }
+.hero-art { width: 216px; height: 216px; flex: none; border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.hero-art .pic-icon svg { width: 54px; height: 54px; }
+.hero-text { min-width: 0; }
+.hero-kind { font-size: 12.5px; color: var(--muted); }
+.hero h1 { margin: 6px 0 8px; font-size: 34px; font-weight: 700; line-height: 1.15; }
+.hero-artists { font-size: 14px; font-weight: 600; }
+.hero-details { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.hero-desc {
+  max-width: 680px; margin: 12px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line;
+}
+.hero-desc.open { -webkit-line-clamp: unset; }
+.hero .row-buttons { margin-top: 18px; }
+.hero .btn { height: 38px; padding: 0 22px; font-size: 13px; }
+.hero.artist {
+  position: relative; min-height: 320px; padding: 30px; border-radius: 22px; overflow: hidden;
+  background: var(--tile) center 25% / cover no-repeat; box-shadow: var(--shadow);
+}
+.hero.artist::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--bg) 8%, color-mix(in srgb, var(--bg) 55%, transparent) 55%, transparent); }
+.hero.artist .hero-text { position: relative; }
+.hero.artist h1 { font-size: 44px; }
+
+/* Loading and error states. */
+.state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 70px 20px; color: var(--muted); text-align: center; }
+.state p { margin: 0; max-width: 460px; line-height: 1.5; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.14); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ------------------------------------------------------------ pills, buttons */
+.status-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px;
+  border: 1px solid var(--line); border-radius: var(--radius); font-size: 11px; color: var(--muted);
+}
+.status-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.status-pill.ok i, .status-pill i.ok { background: var(--ok); }
+.status-pill.warn i, .status-pill i.warn { background: var(--warn); }
+.status-pill.bad i { background: var(--bad); }
+
+.btn {
+  border: 0; border-radius: var(--radius); height: 32px; padding: 0 18px; font-size: 12.5px;
+  cursor: pointer; color: #fff; box-shadow: var(--shadow); transition: filter .15s, transform .1s, opacity .15s;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
+}
+.btn:hover { filter: brightness(1.12); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .55; cursor: default; filter: none; transform: none; }
+.btn.primary { background: var(--accent); }
+.btn.secondary { background: var(--accent2); }
+.btn.outline { background: transparent; border: 1px solid rgba(255,255,255,.35); box-shadow: none; }
+.btn.small { height: 28px; padding: 0 14px; font-size: 12px; }
+.btn [data-icon] svg { width: 16px; height: 16px; }
+.row-buttons { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.row-buttons.center { justify-content: center; }
+.actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding-top: 16px; flex-wrap: wrap; }
+.actions .check { margin-right: auto; }
+
+/* Round check boxes and radio buttons (template style). */
+.checks { display: flex; flex-wrap: wrap; gap: 14px 28px; }
+.check { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; cursor: pointer; }
+.check input { display: none; }
+.check span {
+  width: 17px; height: 17px; border-radius: 50%; background: var(--accent2); position: relative;
+  box-shadow: var(--shadow); transition: background .15s; flex: none;
+}
+.check input:checked + span { background: var(--accent); }
+.check input:checked + span::after {
+  content: ""; position: absolute; left: 6px; top: 3px; width: 4px; height: 8px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+
+/* ------------------------------------------------------------ settings
+   Same layout as the SmartHome app's Settings: a centred title, then one
+   collapsible <details class="card"> per section (animateDetails in app.js). */
+.section-head { text-align: center; margin-bottom: 24px; }
+.section-head h2 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: .2px; }
+
+/* Scoped to <details>: the music pages use .card for their covers. */
+details.card { background: var(--deep); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
+details.card > summary {
+  list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px; cursor: pointer;
+  font-size: 13px; font-weight: 600; letter-spacing: .3px; user-select: none;
+}
+details.card > summary > span:first-child { flex: 1; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::after {
+  content: ""; width: 7px; height: 7px; margin-left: 4px; border: solid var(--muted); border-width: 0 2px 2px 0; flex: none;
+  transform: rotate(45deg) translateY(-2px); transition: transform .3s cubic-bezier(.2,.8,.2,1);
+}
+details.card[open] > summary::after { transform: rotate(225deg) translate(-2px, 0); }
+/* While animateDetails() closes a card it's still [open], so turn the
+   arrow back now instead of when the card has finished closing. */
+details.card.closing > summary::after { transform: rotate(45deg) translateY(-2px); }
+details.card > summary:hover::after { border-color: #fff; }
+details.card .sum-val { font-weight: 400; font-size: 12px; color: var(--muted); }
+details.card .card-body { padding: 2px 18px 18px; }
+details.card .card-body > .checks:first-child, details.card .card-body > .form-grid:first-child { margin-top: 4px; }
+details.card .card-body > * + .checks { margin-top: 18px; }
+
+/* Theme swatches: each carries its own data-theme, so it's drawn in that theme's colours. */
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
+.swatch {
+  height: 88px; border-radius: 10px; border: 1px solid var(--line); background: var(--deep); cursor: pointer;
+  padding: 12px 10px 8px; display: flex; flex-direction: column; text-align: left; color: #fff; transition: transform .12s;
+}
+.swatch:hover { transform: translateY(-2px); }
+.swatch.sel { border: 2px solid rgba(255,255,255,.8); }
+.swatch .b1, .swatch .b2 { height: 10px; border-radius: 6px; }
+.swatch .b1 { width: 42%; background: var(--accent); margin-bottom: 6px; }
+.swatch .b2 { width: 58%; background: var(--accent2); }
+.swatch .lbl { margin-top: auto; font-size: 11.5px; }
+
+/* Inputs and themed dropdowns (enhanceSelect in app.js). The real <select>
+   stays, invisible and untouchable, under the .dd-btn that replaces it. */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 22px; }
+.form-grid.narrow { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); max-width: 640px; }
+.field label { display: block; font-size: 12px; margin-bottom: 6px; }
+.input {
+  width: 100%; height: 30px; border: 0; outline: none; border-radius: var(--radius); color: #fff;
+  background: var(--accent2); padding: 0 14px; font: inherit; font-size: 12.5px; box-shadow: var(--shadow);
+}
+.input:focus, .input:focus-visible { box-shadow: 0 0 0 2px rgba(255,255,255,.35), var(--shadow); }
+.select-wrap { position: relative; }
+.select-wrap select { appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer; }
+.select-wrap::after { content: "▾"; position: absolute; right: 13px; top: 50%; transform: translateY(-50%); font-size: 10px; pointer-events: none; transition: transform .25s cubic-bezier(.2,.9,.25,1); }
+select option { background: var(--deep); }
+.select-wrap.dd select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.select-wrap.open::after { transform: translateY(-50%) rotate(180deg); }
+.dd-btn {
+  display: block; text-align: left; padding-right: 30px; cursor: pointer; color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: filter .15s, opacity .15s;
+}
+.dd-btn:hover:not(:disabled) { filter: brightness(1.12); }
+.dd-btn.placeholder { color: rgba(255,255,255,.6); }
+.dd-btn:disabled { cursor: default; opacity: .55; }
+/* The menu: frosted, above everything. */
+.dd-menu {
+  position: fixed; z-index: 30; overflow-y: auto; overscroll-behavior: contain;
+  padding: 5px; border-radius: 16px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--deep) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0,0,0,.45); font-size: 12.5px;
+}
+.dd-opt {
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px 0 10px;
+  border-radius: var(--radius); cursor: pointer; white-space: nowrap; color: rgba(255,255,255,.82);
+  transition: background .12s, color .12s;
+}
+/* Check mark slot: drawn only for the selected option, but always takes
+   its space so every label lines up. */
+.dd-opt::before {
+  content: ""; flex: none; width: 4px; height: 8px; margin: 0 5px 2px 3px;
+  border: solid transparent; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.dd-opt.active { background: rgba(255,255,255,.09); color: #fff; }
+.dd-opt.sel { background: var(--accent); color: #fff; }
+.dd-opt.sel.active { filter: brightness(1.1); }
+.dd-opt.sel::before { border-color: #fff; }
+
+/* ------------------------------------------------------------ about */
+.about { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 40px 20px; }
+.about-icon { width: 88px; height: 88px; border-radius: 22px; }
+.about h2 { margin: 6px 0 0; font-size: 26px; font-weight: 600; }
+.about p { margin: 0; }
+.about .row-buttons { margin-top: 14px; }
+.fine { font-size: 11px; color: var(--faint); margin-top: 24px !important; }
+
+/* ------------------------------------------------------------ debug */
+.console {
+  height: 360px; overflow-y: auto; background: var(--deep); border: 1px solid var(--line); border-radius: 16px;
+  padding: 14px 16px; font: 12px/1.6 ui-monospace, "JetBrains Mono", "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-word;
+}
+.console .l-INFO b { color: var(--ok); }
+.console .l-WARN b { color: var(--warn); }
+.console .l-DEBUG b { color: var(--faint); }
+.console .l-ERROR b { color: var(--bad); }
+.console b { font-weight: 600; }
+.console .t { color: var(--faint); }
+
+/* ------------------------------------------------------------ player bar */
+.player {
+  grid-row: 2; grid-column: 1; position: relative; z-index: 6;
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(320px, 2fr) minmax(140px, 1fr);
+  align-items: center; gap: 20px; padding: 12px 22px; min-height: 86px;
+  background: var(--deep); border-top: 1px solid var(--line); box-shadow: 0 -3px 12px rgba(0,0,0,.25);
+}
+.np { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.np-art {
+  width: 58px; height: 58px; flex: none; border-radius: 12px; background: var(--tile) center / cover no-repeat;
+  display: grid; place-items: center; color: var(--faint); box-shadow: var(--shadow);
+  border: 0; padding: 0; cursor: pointer; transition: filter .15s;
+}
+.np-art:hover { filter: brightness(1.12); }
+.np-art.has-art [data-icon] { display: none; }
+.np-text { min-width: 0; }
+.np-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-artist { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.np-artist .link { white-space: nowrap; }
+
+.controls { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.buttons { display: flex; align-items: center; gap: 14px; }
+.ctl {
+  width: 38px; height: 38px; border-radius: 50%; border: 0; background: transparent; color: #fff;
+  display: grid; place-items: center; cursor: pointer; transition: background .15s, transform .1s, opacity .15s;
+}
+.ctl:hover { background: rgba(255,255,255,.08); }
+.ctl:active { transform: scale(.94); }
+.ctl:disabled { opacity: .4; cursor: default; background: transparent; transform: none; }
+.ctl.play { width: 46px; height: 46px; background: var(--accent); box-shadow: var(--shadow); }
+.ctl.play:hover { filter: brightness(1.12); background: var(--accent); }
+.ctl.play:disabled { background: var(--accent2); }
+.ctl.play svg { width: 22px; height: 22px; fill: currentColor; }
+
+.seek { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 560px; }
+.time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 36px; text-align: center; }
+.extras { display: flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); }
+
+/* Smaller round buttons: like/dislike, volume, repeat, shuffle, ⌃.
+   .on: the setting is on (repeat, shuffle) or the song is liked/disliked. */
+.ctl.small { width: 36px; height: 36px; color: var(--muted); }
+.ctl.small:hover { color: #fff; }
+.ctl.small.on { color: var(--accent); }
+.ctl.small.on:hover { color: color-mix(in srgb, var(--accent) 70%, #fff); }
+#btn-like.on svg, #btn-dislike.on svg { fill: currentColor; }
+.np-like { display: flex; gap: 2px; flex: none; margin-left: 2px; }
+
+/* Volume: the slider slides open to the left of the speaker on hover or
+   while it has focus, as in YouTube Music. */
+.vol { display: flex; align-items: center; }
+.vol .range { flex: none; width: 0; opacity: 0; margin-right: 0; transition: width .2s ease, opacity .2s ease, margin .2s ease; }
+.vol:hover .range, .vol:focus-within .range { width: 110px; opacity: 1; margin-right: 6px; }
+
+/* Sliders: filled up to --p (set by app.js) in the accent colour. */
+.range {
+  -webkit-appearance: none; appearance: none; flex: 1; height: 4px; border-radius: 4px; margin: 0; cursor: pointer;
+  background: linear-gradient(to right, var(--accent) var(--p, 0%), rgba(255,255,255,.18) var(--p, 0%));
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); opacity: 0; transition: opacity .15s;
+}
+.range:hover::-webkit-slider-thumb, .range:active::-webkit-slider-thumb { opacity: 1; }
+.range:disabled { cursor: default; }
+.range:disabled::-webkit-slider-thumb { opacity: 0; }
+
+/* ------------------------------------------------------------ now playing
+   Over the sidebar and page (grid row 1), under the player bar. The cover
+   takes the left; YouTube Music's tabs the right. */
+.now {
+  grid-row: 1; grid-column: 1; z-index: 5; min-height: 0; background: var(--bg);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, min(36%, 560px)); gap: 48px;
+  padding: 36px 48px 24px;
+}
+.now-art { min-height: 0; display: grid; place-items: center; }
+.now-cover {
+  width: min(100%, calc(100vh - 190px)); aspect-ratio: 1; border-radius: 18px; overflow: hidden;
+  background: var(--tile) center / cover no-repeat; box-shadow: 0 18px 50px rgba(0,0,0,.5);
+  display: grid; place-items: center; color: var(--faint);
+}
+.now-cover [data-icon] svg { width: 64px; height: 64px; }
+.now-cover.has-art [data-icon] { display: none; }
+.now-side { min-height: 0; display: flex; flex-direction: column; }
+.now-tabs { position: relative; display: flex; border-bottom: 1px solid var(--line); flex: none; }
+.now-tab {
+  flex: 1; padding: 12px 6px 13px; border: 0; background: none; cursor: pointer; color: var(--muted);
+  font-size: 12.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; transition: color .15s;
+}
+.now-tab:hover, .now-tab.active { color: #fff; }
+.now-tab-ind {
+  position: absolute; bottom: -1px; height: 2px; background: #fff; border-radius: 2px;
+  transition: left .25s cubic-bezier(.2,.9,.25,1), width .25s cubic-bezier(.2,.9,.25,1);
+}
+.now-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 4px 8px 0; }
+.now-body .shelf { margin-bottom: 26px; }
+
+/* Up next */
+.q-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.q-from { font-size: 11.5px; color: var(--muted); }
+.q-src { font-size: 14px; font-weight: 600; margin-top: 2px; }
+.q-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-bottom: 12px; padding-bottom: 2px; }
+.q-chips::-webkit-scrollbar { display: none; }
+.q-chips .chip { flex: none; }
+.q-row {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 7px 10px 7px 6px; border-radius: 10px; cursor: pointer; transition: background .12s;
+}
+.q-row:hover { background: rgba(255,255,255,.06); }
+.q-row.current { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.q-thumb { position: relative; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; }
+.q-thumb .q-icon {
+  position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; opacity: 0;
+  transition: opacity .12s;
+}
+.q-thumb .q-icon svg { width: 18px; height: 18px; fill: currentColor; }
+.q-row:hover .q-icon, .q-row.current .q-icon { opacity: 1; }
+.q-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.q-dur { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-split { font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; color: var(--muted); margin: 14px 6px 6px; }

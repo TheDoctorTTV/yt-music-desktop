@@ -8,23 +8,55 @@ new empty `[Unreleased]` above it.
 ## [Unreleased]
 
 ### Changed
+- Home appears much sooner after starting the app: pages and the account
+  now come straight from YouTube Music's API instead of through the hidden
+  YouTube Music page, which is busy starting up for several seconds.
+- Covers on Home and Explore are all square, as in YouTube Music.
+- Home shows Speed dial (two rows of your most played, with History),
+  paged like YouTube Music's.
+- Pages stay in a centred column on wide screens.
+- The player bar's right side works like YouTube Music's: volume (opens on
+  hover, the speaker mutes), repeat, shuffle, and ⌃ for the Now playing
+  view. Like and dislike sit next to the song when signed in.
+- Now playing view: the cover large, with Up next (the queue, its filter
+  chips, click a song to play it) and Related music beside it.
+- New custom interface instead of YouTube Music's own: sidebar (left or
+  right), player bar, 10 themes (Amethyst by default), Settings and About.
+  YouTube Music runs hidden in the background for sign-in and playback.
+  The Search page is a placeholder for now.
+- Sign-in opens Google's sign-in page in its own small window. Signed in,
+  the sidebar shows your profile photo and name, with Sign out in its menu.
+- Discord Rich Presence is switched on in the app's Settings → General.
+- Settings uses collapsible, animated cards (Theme, General); the sidebar
+  side is a dropdown under General.
 - Rewritten in Rust with Tauri. The app now uses the system web view:
   WebKitGTK on Linux, WebView2 on Windows, instead of bundled Chromium.
-- The AppImage is built in a Debian 13 container and needs glibc 2.41 or newer.
+- The AppImage is built in a Debian 13 container (tested on Zorin OS 18.2).
 - Builds use `./build-linux.sh`, `./build-arch.sh` and `./build-windows.sh`;
   `./install-deps.sh` installs dependencies with pacman, dnf or apt.
 - The profile moved to `~/.local/share/net.thedoctorttv.ytmusicdesktop/`. Sign in again after updating.
-- App → Graphics diagnostics opens `webkit://gpu` (Linux) or `edge://gpu` (Windows).
 
 ### Added
+- Home (with mood filters, more shelves as you scroll) and Explore (new
+  releases, charts, moods and genres), from YouTube Music's own data.
+- Album, playlist and artist pages. Click a cover or title to open it, hover
+  it to play it; artist and album names open their pages, also in the player
+  bar. Back button, mouse back button and Alt+Left go back.
 - Windows build: a single portable `.exe`.
 - GitHub Actions release workflow: AppImage, Arch package and Windows `.exe`
   on every `v*` tag, with this changelog as the release notes.
 - Discord Rich Presence also finds the Flatpak and Snap Discord clients.
+- Debug builds (`./build-linux.sh --debug`) with a Debug page: engine
+  controls and a live console. The log covers system details (OS, CPU,
+  memory, GPU, display, web view), startup timing, the engine page's load
+  timing, API request timing, track changes and the UI's own timing.
 
 ### Removed
 - Qt, CMake and the Qt AppImage build scripts.
-- The connection-error message in the status bar; the web view shows its own error page.
+- The connection-error message in the status bar.
+- The `--debug` and `--menubar` launch options and the App menu. Full
+  logging is now in debug builds only.
+- Lyrics are not shown until they move into the new side panel.
 
 ## [1.2.0] - 2026-10-09
 
