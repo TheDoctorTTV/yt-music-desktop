@@ -15,9 +15,6 @@ Grab the AppImage or Arch package from the
 ./build.sh          # Arch package on Arch, AppImage everywhere else
 ```
 
-The build uses whatever system it runs on. For an AppImage that works on older
-distros, run both scripts inside an older distrobox (e.g. Ubuntu 22.04).
-
 See [Docs.md](Docs.md) for build options, features, and development notes.
 
 # Disclaimer
