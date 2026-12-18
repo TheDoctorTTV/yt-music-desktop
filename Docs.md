@@ -12,24 +12,6 @@
 `./build.sh` with no argument builds the Arch package if `makepkg` exists,
 otherwise the AppImage. `BUILD_JOBS=8 ./build.sh` changes parallelism.
 
-### Where the AppImage gets its libraries
-
-The AppImage is built against the system the script runs on. It will run on
-systems with the same or a newer glibc, and the build prints that minimum at the
-end. So:
-
-- Built on Arch: only runs on very recent distros.
-- Built in an Ubuntu 22.04 distrobox: runs on 22.04 and newer.
-
-To build in a distrobox:
-
-```sh
-distrobox create -n ytmd-build -i ubuntu:22.04
-distrobox enter ytmd-build
-./install-deps.sh
-./build.sh appimage
-```
-
 If the distro's Qt is older than 6.8, `install-deps.sh` downloads Qt 6.8.3 into
 `.tools/qt/` (x86_64 only) and the build picks it up. linuxdeploy is downloaded
 into `.tools/` on first build.
