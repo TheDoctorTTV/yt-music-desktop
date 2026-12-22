@@ -500,9 +500,15 @@ const FEEDS = {
   explore: { browseId: "FEmusic_explore", params: null, feed: "#explore-feed" },
   // What you played, by day. Only for a signed-in account; drawn as one
   // column of songs instead of the two-column lists elsewhere.
-  history: { browseId: "FEmusic_history", params: null, feed: "#history-feed", signedIn: true, rows: true },
+  history: { browseId: "FEmusic_history", params: null, feed: "#history-feed", signedIn: true, rows: true,
+    signInIcon: "history", signInTitle: "Sign in to see your history", signInText: "The songs you play while signed in show up here." },
+  // Your playlists, songs, albums, artists, profiles and podcasts, with
+  // YouTube Music's own chips and sort menu.
+  library: { browseId: "FEmusic_library_landing", params: null, feed: "#library-feed", chips: "#library-chips", sort: "#library-sort",
+    signedIn: true, rows: true,
+    signInIcon: "bookmark", signInTitle: "Sign in to see your library", signInText: "Your playlists, liked songs, albums and artists show up here." },
 };
-const FEED_NAMES = { home: "Home", explore: "Explore", history: "History" };
+const FEED_NAMES = { home: "Home", explore: "Explore", history: "History", library: "Library" };
 const views = []; // Back history of the view page: [{ browseId, params, kind }] or [{ search, params }]
 let viewToken = 0;
 let more = null; // what scrolling to the bottom loads next: { load, busy }
@@ -738,10 +744,12 @@ async function loadFeed(name, force = false) {
   const feed = $(f.feed);
   if (f.signedIn && engine.signedIn === false) {
     f.loaded = false;
+    if (f.chips) $(f.chips).replaceChildren();
+    if (f.sort) $(f.sort).replaceChildren();
     feed.replaceChildren(h("div", { class: "empty" },
-      h("div", { class: "empty-icon", icon: "history" }),
-      h("h3", {}, "Sign in to see your history"),
-      h("p", {}, "The songs you play while signed in show up here."),
+      h("div", { class: "empty-icon", icon: f.signInIcon }),
+      h("h3", {}, f.signInTitle),
+      h("p", {}, f.signInText),
       h("button", { class: "btn primary", onclick: () => call("sign_in") }, "Sign in")));
     return;
   }
@@ -757,9 +765,12 @@ async function loadFeed(name, force = false) {
   const asked = ms();
   dlog(`${name}: requested at ${asked} ms`);
   try {
-    const page = await invoke("browse", { browseId: f.browseId, params: f.params });
+    // A chosen chip opens its own page (Library) or the same one filtered (Home).
+    const target = f.target || { browseId: f.browseId, params: f.params };
+    const page = await invoke("browse", { browseId: target.browseId, params: target.params ?? null });
     const got = ms();
     if (f.chips) drawChips(name, page.chips);
+    if (f.sort) drawSort(name, page.sort);
     if (f.rows) page.shelves.forEach((sh) => { if (sh.layout === "list") sh.layout = "tracks"; });
     feed.replaceChildren(...page.shelves.map(shelfEl));
     requestAnimationFrame(() => dlog(`${name}: answer after ${got - asked} ms, drawn ${page.shelves.length} shelves in ${ms() - got} ms (on screen at ${ms()} ms)`));
@@ -778,14 +789,49 @@ async function loadFeed(name, force = false) {
   }
 }
 
-/** Home's filter chips (Relax, Workout…): choosing one reloads Home with it. */
+/** The Library's "Sort by": a button with what it's sorted by; its menu
+    loads the same page sorted another way (a continuation, through browse). */
+function drawSort(name, sort) {
+  const f = FEEDS[name];
+  const box = $(f.sort);
+  if (!sort?.options?.length) { box.replaceChildren(); return; }
+  const button = h("button", { class: "btn outline small sort-btn", "aria-haspopup": "menu" },
+    h("span", { class: "sort-label" }, sort.label), h("span", { icon: "chevron-down" }));
+  button.addEventListener("click", () => ctx?.anchor === button ? closeMenu() : openChoices(button, sort.options.map((o) => ({
+    text: o.text, selected: o.selected,
+    pick: () => sortFeed(name, sort, o),
+  }))));
+  box.replaceChildren(button);
+}
+
+async function sortFeed(name, sort, option) {
+  const f = FEEDS[name];
+  const feed = $(f.feed);
+  sort.options.forEach((o) => { o.selected = o === option; });
+  sort.label = option.text;
+  drawSort(name, sort);
+  feed.replaceChildren(stateEl("loading"));
+  try {
+    const answer = await invoke("browse_more", { continuation: option.continuation });
+    if (f.rows) answer.shelves.forEach((sh) => { if (sh.layout === "list") sh.layout = "tracks"; });
+    feed.replaceChildren(...answer.shelves.map(shelfEl));
+    if (!answer.shelves.length) feed.append(stateEl("error", "Nothing here right now."));
+    f.continuation = answer.continuation;
+    markPlaying(feed);
+    if (currentPage === name && !views.length) { setMore(feed, answer.continuation); checkMore(); }
+  } catch (e) {
+    feed.replaceChildren(stateEl("error", `Couldn't sort ${FEED_NAMES[name] || name}: ${e}`, () => sortFeed(name, sort, option)));
+  }
+}
+
+/** Home's filter chips (Relax, Workout…) and the Library's (Playlists, Songs…). */
 function drawChips(name, chips) {
   const f = FEEDS[name];
   $(f.chips).replaceChildren(...chips.map((c) => h("button", {
     class: `chip${c.selected ? " selected" : ""}`,
     onclick: () => {
       const off = c.selected; // clicking the chosen chip again clears it
-      f.params = off ? null : c.browse.params;
+      f.target = off ? null : c.browse;
       loadFeed(name, true);
     },
   }, c.text)));
@@ -1050,7 +1096,7 @@ function wireMusic() {
 function engineChanged(previous) {
   const signInChanged = previous.signedIn !== null && engine.signedIn !== null && previous.signedIn !== engine.signedIn;
   if (!signInChanged) return;
-  Object.values(FEEDS).forEach((f) => { f.loaded = false; f.params = null; });
+  Object.values(FEEDS).forEach((f) => { f.loaded = false; f.params = null; f.target = null; });
   if (FEEDS[currentPage] && !views.length) loadFeed(currentPage, true);
 }
 
@@ -1370,6 +1416,26 @@ function openMenu(target, x, y) {
   ctx = { panel, target };
 }
 
+/** A small menu of choices under a button (the Library's Sort by), drawn
+    like the right-click menu. `choices`: [{ text, selected, pick }]. */
+function openChoices(anchor, choices) {
+  closeMenu();
+  const panel = h("div", { class: "ctx-menu", role: "menu" },
+    choices.map((c) => h("button", {
+      class: `ctx-item${c.selected ? " selected" : ""}`, role: "menuitemradio", "aria-checked": c.selected ? "true" : "false",
+      onclick: () => { closeMenu(); if (!c.selected) c.pick(); },
+    }, h("span", { class: "ctx-icon", icon: c.selected ? "check" : null }), c.text)));
+  document.body.append(panel);
+  const a = anchor.getBoundingClientRect();
+  const r = panel.getBoundingClientRect();
+  panel.style.left = `${Math.max(8, Math.min(a.right - r.width, innerWidth - r.width - 8))}px`;
+  panel.style.top = `${Math.min(a.bottom + 6, innerHeight - r.height - 8)}px`;
+  panel.style.transformOrigin = "top right";
+  motion(panel, [{ opacity: 0, transform: "translateY(-6px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: EASE });
+  anchor.classList.add("ctx-on");
+  ctx = { panel, target: anchor, anchor };
+}
+
 function closeMenu() {
   if (!ctx) return;
   const { panel, target } = ctx;
@@ -1410,7 +1476,11 @@ function wireMenus() {
     if (el) openMenu(el, e.clientX, e.clientY);
     else closeMenu();
   }, true);
-  document.addEventListener("pointerdown", (e) => { if (ctx && !ctx.panel.contains(e.target)) closeMenu(); }, true);
+  // A click outside closes it; on the button that opened it, the button's
+  // own click does (so it opens and closes like a dropdown).
+  document.addEventListener("pointerdown", (e) => {
+    if (ctx && !ctx.panel.contains(e.target) && !ctx.anchor?.contains(e.target)) closeMenu();
+  }, true);
   document.addEventListener("keydown", (e) => {
     if (!ctx) return;
     const items = [...ctx.panel.querySelectorAll(".ctx-item")];

@@ -27,8 +27,8 @@ select few that change something this app does.
 |---|---|---|
 | Playback: dynamic queue (and the other Up next / autoplay options) | ✅ Yes | Changes what lands in Up next, which the app shows. |
 | Privacy & data: pause watch history, pause search history, clear history | ✅ Yes | The History page and search suggestions depend on them. |
-| Remember most recently used playlists | Later | Only matters for "Save to playlist": add it with the Library page. |
-| Show liked music / liked songs options | Later | Belongs with the Library and Liked songs pages. |
+| Remember most recently used playlists | Later | Only matters for "Save to playlist", which the app doesn't have yet. |
+| Show liked music / liked songs options | ❓ Maybe | The Library page (2.0) shows Liked Music; check what these options change there. |
 | Continue listening on connected devices | ❓ Probably not | Handing playback between devices; the app does nothing with it, so the switch would seem to do nothing. |
 | Downloads | ✅ No | The app doesn't support downloads. |
 | Channel settings | ✅ No | Not needed in a music player. |
@@ -42,8 +42,9 @@ Comments were checked first. Nothing about the API is confirmed yet.
 
 ## Carried over from 2.0
 
-- **Library** (playlists, albums, artists, liked songs): planned "after
-  2.0.0" in PLAN-2.0.md. The "Later" settings above come with it.
+- The "Later" settings above (recently used playlists, liked music) go
+  with "Save to playlist" and the liked songs options, now that the
+  Library page is in 2.0.
 - **Windows media controls** (`smtc.rs`), if they don't make it into 2.0.0.
 
 ## Open questions ❓

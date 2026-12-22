@@ -236,6 +236,57 @@ pub struct Page {
     pub shelves: Vec<Shelf>,
     /// More shelves (Home scrolls on).
     pub continuation: Option<String>,
+    /// The Library's "Sort by" (Recently played, A to Z…).
+    pub sort: Option<Sort>,
+}
+
+/// A page's sort menu: what it's sorted by now, and the other choices.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sort {
+    pub label: String,
+    pub options: Vec<SortOption>,
+}
+
+/// One sort choice: loading `continuation` (through browse) gives the same
+/// page sorted that way.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortOption {
+    pub text: String,
+    pub continuation: String,
+    pub selected: bool,
+}
+
+/// The browse page a chip opens: its own endpoint, or (Library) the first
+/// browse inside the commands it runs.
+fn chip_target(nav: &Value) -> Option<Browse> {
+    browse(nav).or_else(|| {
+        nav.pointer("/commandExecutorCommand/commands")?.as_array()?.iter().find_map(|c| c.get("browseEndpoint").and(browse(c)))
+    })
+}
+
+/// The Library's sort menu (musicSortFilterButtonRenderer).
+fn sort_menu(header: &Value) -> Option<Sort> {
+    let button = find_key(header, "musicSortFilterButtonRenderer")?;
+    let label = button.get("title").map(text).unwrap_or_default();
+    let options = button
+        .pointer("/menu/musicMultiSelectMenuRenderer/options")?
+        .as_array()?
+        .iter()
+        .filter_map(|o| o.get("musicMultiSelectMenuItemRenderer"))
+        .filter_map(|o| {
+            let text = o.get("title").map(text)?;
+            let continuation = o
+                .pointer("/selectedCommand/commandExecutorCommand/commands")?
+                .as_array()?
+                .iter()
+                .find_map(|c| str_at(c, "/browseSectionListReloadEndpoint/continuation/reloadContinuationData/continuation"))
+                .filter(|t| valid_id(t))?;
+            Some(SortOption { selected: text == label, text, continuation: continuation.to_string() })
+        })
+        .collect::<Vec<_>>();
+    (!options.is_empty()).then_some(Sort { label, options })
 }
 
 /// The answer to a continuation: more shelves for a page, or more tracks for
@@ -838,18 +889,26 @@ pub fn page(data: &Value, browse_id: &str) -> Page {
         if page.continuation.is_none() {
             page.continuation = next_continuation(list);
         }
-        if let Some(chips) = list.pointer("/header/chipCloudRenderer/chips").and_then(Value::as_array) {
+        // Home has its chips in the header; the Library has them beside its
+        // sort button (musicSideAlignedItemRenderer), each running commands.
+        // Its icon-only "Clear filters" chip has no text and is left out.
+        let header = list.get("header").unwrap_or(&Value::Null);
+        let chips = header.pointer("/chipCloudRenderer/chips").or_else(|| find_key(header, "chipCloudRenderer").and_then(|c| c.get("chips")));
+        if let Some(chips) = chips.and_then(Value::as_array) {
             page.chips = chips
                 .iter()
                 .filter_map(|c| {
                     let c = c.get("chipCloudChipRenderer")?;
                     Some(Chip {
-                        text: c.get("text").map(text)?,
-                        browse: c.get("navigationEndpoint").and_then(browse)?,
+                        text: c.get("text").map(text).filter(|t| !t.is_empty())?,
+                        browse: c.get("navigationEndpoint").and_then(chip_target)?,
                         selected: c.get("isSelected").and_then(Value::as_bool).unwrap_or(false),
                     })
                 })
                 .collect();
+        }
+        if page.sort.is_none() {
+            page.sort = sort_menu(header);
         }
     }
     // An album or playlist without its own Play button plays its tracks.
@@ -1485,6 +1544,41 @@ mod tests {
         assert_eq!(it.menu[1].endpoint, Some(json!({ "queueAddEndpoint": { "queueTarget": { "playlistId": "OLAK5uy_x" } } })));
         assert_eq!(link_of(Some(&Play { video_id: Some("abcdefghijk".into()), playlist_id: None, params: None }), None),
             "https://music.youtube.com/watch?v=abcdefghijk");
+    }
+
+    #[test]
+    fn library_chips_and_sort() {
+        let sort_option = |title: &str, token: &str| json!({ "musicMultiSelectMenuItemRenderer": {
+            "title": { "runs": [{ "text": title }] },
+            "selectedCommand": { "commandExecutorCommand": { "commands": [
+                { "musicCheckboxFormItemMutatedCommand": { "newCheckedState": true } },
+                { "browseSectionListReloadEndpoint": { "continuation": { "reloadContinuationData": { "continuation": token } } } }
+            ] } } } });
+        let data = json!({ "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [{ "tabRenderer": { "content": {
+            "sectionListRenderer": {
+                "header": { "musicSideAlignedItemRenderer": {
+                    "startItems": [{ "chipCloudRenderer": { "chips": [
+                        { "chipCloudChipRenderer": { "icon": { "iconType": "CLOSE" }, "isSelected": true,
+                            "navigationEndpoint": { "commandExecutorCommand": { "commands": [
+                                { "browseEndpoint": { "browseId": "FEmusic_library_landing" } }] } } } },
+                        { "chipCloudChipRenderer": { "text": { "runs": [{ "text": "Playlists" }] },
+                            "navigationEndpoint": { "commandExecutorCommand": { "commands": [
+                                { "browseEndpoint": { "browseId": "FEmusic_liked_playlists" } }] } } } }
+                    ] } }],
+                    "endItems": [{ "musicSortFilterButtonRenderer": { "title": { "runs": [{ "text": "Recently played" }] },
+                        "menu": { "musicMultiSelectMenuRenderer": { "options": [
+                            sort_option("Recent activity", "TOKENA"), sort_option("Recently played", "TOKENB")
+                        ] } } } }]
+                } },
+                "contents": []
+            } } } }] } } });
+        let p = page(&data, "FEmusic_library_landing");
+        assert_eq!(p.chips.len(), 1);
+        assert_eq!(p.chips[0].browse.browse_id, "FEmusic_liked_playlists");
+        let sort = p.sort.unwrap();
+        assert_eq!(sort.label, "Recently played");
+        assert_eq!(sort.options.len(), 2);
+        assert!(sort.options[1].selected && sort.options[0].continuation == "TOKENA");
     }
 
     #[test]

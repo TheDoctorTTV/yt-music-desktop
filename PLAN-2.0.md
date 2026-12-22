@@ -105,6 +105,7 @@ Based on the smarthome app (newer) plus the design template
 │ ▌Home        │ Shelf title                       ‹ ›  │ (always       │
 │  Explore     │ [cover] [cover] [cover] [cover]        │  opposite the │
 │  History     │                                        │  main sidebar,│
+│  Library     │                                        │               │
 │  Settings    │ Shelf title …                          │  can be       │
 │  About       │                                        │  closed)      │
 │  (Debug)     │                                        │               │
@@ -177,7 +178,7 @@ reusing them.
 | Now playing | Big cover; tabs: Up next (queue, chips, click to play), Lyrics (best of LRCLIB / LastWave, YouTube Music as fallback, source named above them), Comments (from the API), Related | ✅ |
 | Debug | Console (live log, including system info) and engine controls | ✅ debug builds only |
 | History | ✅ Sidebar page (under Explore): what you played, by day; signed out, a Sign in button. Replaces Speed dial's History button | ✅ |
-| Library | Playlists, albums, artists, liked songs | Later (PLAN-2.1.md) |
+| Library | ✅ Sidebar page (under History): YouTube Music's library landing page with its chips (Playlists, Songs, Albums, Artists, Profiles, Podcasts) and Sort by; signed out, a Sign in button. No Downloads | ✅ written |
 
 ✅ **Clicking a shelf item:** clicking its title or artwork opens its page;
 hovering shows a Play button that plays it straight away. ✅ Clicking an

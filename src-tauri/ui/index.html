@@ -24,6 +24,7 @@
         <button class="nav-item active" data-page="home"><span class="ni-icon" data-icon="home"></span>Home</button>
         <button class="nav-item" data-page="explore"><span class="ni-icon" data-icon="compass"></span>Explore</button>
         <button class="nav-item" data-page="history"><span class="ni-icon" data-icon="history"></span>History</button>
+        <button class="nav-item" data-page="library"><span class="ni-icon" data-icon="bookmark"></span>Library</button>
         <div class="nav-spacer"></div>
         <button class="nav-item" data-page="settings"><span class="ni-icon" data-icon="settings"></span>Settings</button>
         <button class="nav-item" data-page="about"><span class="ni-icon" data-icon="info"></span>About</button>
@@ -86,6 +87,20 @@
           <button class="btn outline small banner-btn" data-refresh="history"><span data-icon="refresh"></span>Refresh</button>
         </div>
         <div class="feed" id="history-feed"></div>
+      </section>
+
+      <!-- ------------------------------------------------ library (signed in)
+           YouTube Music's own chips (Playlists, Songs, Albums…) and Sort by. -->
+      <section class="page" id="page-library">
+        <div class="banner">
+          <h2>Library</h2>
+          <button class="btn outline small banner-btn" data-refresh="library"><span data-icon="refresh"></span>Refresh</button>
+        </div>
+        <div class="library-bar">
+          <div class="chips" id="library-chips"></div>
+          <div class="library-sort" id="library-sort"></div>
+        </div>
+        <div class="feed" id="library-feed"></div>
       </section>
 
       <!-- ------------------------------------------------ album, playlist, artist, category, search results

@@ -42,7 +42,9 @@ new empty `[Unreleased]` above it.
   and LastWave Lyrics (synced, following the song; click a line to jump
   there), or YouTube Music's own when neither has the song; the source is
   named above them. Comments show Top or Newest, with replies.
-- History page in the sidebar (signed in).
+- History and Library pages in the sidebar (signed in). Library has your
+  playlists, liked songs, albums, artists, profiles and podcasts, with
+  YouTube Music's filters and Sort by.
 - Shuffle button on album and playlist pages.
 - ✕ on the player bar closes the player and clears the queue. Clicking the
   bar's empty space opens the Now playing view; clicking its big cover

@@ -810,3 +810,14 @@ a.ly-provider:hover { color: #fff; }
 /* What the menu is for stays marked while it's open. */
 .ctx-on.song, .ctx-on.top-card, .ctx-on.sg { background: rgba(255,255,255,.08); }
 .ctx-on.card .cover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* ------------------------------------------------------------ library
+   Chips on the left, Sort by on the right, as in YouTube Music. */
+.library-bar { display: flex; align-items: flex-start; gap: 12px; margin: -6px 0 20px; }
+.library-bar .chips { flex: 1; margin: 0; }
+.library-sort { flex: none; }
+.sort-btn [data-icon] svg { width: 16px; height: 16px; transition: transform .25s cubic-bezier(.2,.9,.25,1); }
+.sort-btn.ctx-on [data-icon] svg { transform: rotate(180deg); }
+.ctx-item.selected { color: #fff; }
+.ctx-item.selected .ctx-icon { color: var(--accent); }
+.ctx-icon:empty { width: 18px; }

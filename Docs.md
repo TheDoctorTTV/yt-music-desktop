@@ -77,6 +77,18 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   two rows that fill the width (up to 6 tiles a row, fewer in a narrow
   window), each page read row by row, the title on the picture, the arrows
   turning a page. Its History button isn't drawn: History is a sidebar page.
+- **Library** (sidebar, under History) is `FEmusic_library_landing`: your
+  playlists, Liked Music, albums, artists and profiles, as one grid. Its
+  chips (Playlists, Songs, Albums, Artists, Profiles, Podcasts) each open
+  their own page (`FEmusic_liked_playlists`, `FEmusic_liked_videos`…): they
+  sit beside the sort button in a `musicSideAlignedItemRenderer` and run a
+  `commandExecutorCommand`, whose first `browseEndpoint` is the target
+  (`music::chip_target`). Clicking the chosen chip again goes back to the
+  landing page; YouTube's icon-only "Clear filters" chip is left out. Sort
+  by (Recently played, A to Z…) is `music::sort_menu`: each choice has a
+  `browseSectionListReloadEndpoint` continuation that, loaded through
+  browse, is the same page sorted that way. Lists are drawn as one column.
+  Signed out, it shows a Sign in button. Downloads aren't there.
 - **History** (sidebar, under Explore) is the `browse` page `FEmusic_history`:
   what you played, a shelf per day, drawn as one column of songs. It needs
   an account, so signed out it shows a Sign in button instead of asking.
