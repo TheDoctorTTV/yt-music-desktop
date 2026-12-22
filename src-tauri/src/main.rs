@@ -22,7 +22,7 @@ mod updates;
 mod window_size;
 
 fn main() {
-    // Windows GUI builds (release, and --debug builds, which are release
+    // Windows GUI builds (release, and debug-page builds, which are release
     // builds too): the log goes to the terminal the app was started from.
     #[cfg(all(windows, not(debug_assertions)))]
     desktop::attach_parent_console();

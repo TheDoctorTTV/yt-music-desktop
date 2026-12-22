@@ -15,8 +15,7 @@
     }
   },
   "bundle": {
-    "active": true,
-    "targets": ["appimage"],
+    "active": false,
     "category": "Music",
     "shortDescription": "Unofficial YouTube Music desktop app",
     "longDescription": "An unofficial YouTube Music desktop app with media controls, synced lyrics and optional Discord Rich Presence.",
@@ -26,11 +25,6 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "linux": {
-      "appimage": {
-        "bundleMediaFramework": true
-      }
-    }
+    ]
   }
 }

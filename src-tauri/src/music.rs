@@ -1496,8 +1496,8 @@ mod tests {
                     { "commentThreadRenderer": {
                         "commentViewModel": { "commentViewModel": { "commentKey": "c1", "toolbarStateKey": "t1" } },
                         "replies": { "commentRepliesRenderer": { "subThreads": [{ "continuationItemRenderer": {
-                            "continuationEndpoint": { "continuationCommand": { "token": "REPLIES" } } } }] } } } },
-                    { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "MORE" } } } }
+                            "continuationEndpoint": { "continuationCommand": { "token": "Replies1" } } } }] } } } },
+                    { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "More1" } } } }
                 ] } }
             ],
             "frameworkUpdates": { "entityBatchUpdate": { "mutations": [
@@ -1517,9 +1517,9 @@ mod tests {
         let first = &c.comments[0];
         assert_eq!((first.text.as_str(), first.likes.as_str(), first.reply_count.as_str()), ("Great song", "7.3K", "43"));
         assert!(first.hearted && first.verified && !first.creator);
-        assert_eq!(first.replies.as_deref(), Some("REPLIES"));
+        assert_eq!(first.replies.as_deref(), Some("Replies1"));
         assert_eq!(first.avatar, "https://yt3.ggpht.com/abc=s88");
-        assert_eq!(c.continuation.as_deref(), Some("MORE"));
+        assert_eq!(c.continuation.as_deref(), Some("More1"));
     }
 
     #[test]
@@ -1692,7 +1692,7 @@ mod tests {
                         "title": { "runs": [{ "text": "Mix" }] },
                         "navigationEndpoint": { "watchEndpoint": { "videoId": "abc123", "playlistId": "RDabc" } } } }]
                 } }],
-                "continuations": [{ "nextContinuationData": { "continuation": "TOKEN" } }]
+                "continuations": [{ "nextContinuationData": { "continuation": "Token1" } }]
             } } } }] } } });
         let page = page(&data, "FEmusic_home");
         assert!(page.header.is_none());
@@ -1700,7 +1700,7 @@ mod tests {
         assert_eq!(page.shelves[0].title, "Mixes");
         assert_eq!(page.shelves[0].layout, "carousel");
         assert_eq!(page.shelves[0].items[0].play.as_ref().unwrap().video_id.as_deref(), Some("abc123"));
-        assert_eq!(page.continuation.as_deref(), Some("TOKEN"));
+        assert_eq!(page.continuation.as_deref(), Some("Token1"));
     }
 
     #[test]

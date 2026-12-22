@@ -4,6 +4,7 @@ version = "2.0.0-beta3"
 description = "Unofficial YouTube Music desktop app"
 authors = ["TheDoctorTTV"]
 edition = "2021"
+license = "GPL-3.0-only"
 
 [package.metadata]
 # Read by .github/workflows/release.yml: true -> GitHub pre-release, false -> latest.
@@ -11,7 +12,7 @@ prerelease = true
 
 [features]
 # Debug builds: the Debug page (console, info, engine controls) and full
-# logging. Turned on by the build scripts' --debug flag and by run-local.sh.
+# logging. Turned on with --features debug-page.
 debug-page = []
 
 [build-dependencies]

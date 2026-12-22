@@ -165,7 +165,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let links = app.clone();
     let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         // The web inspector only in development builds (cargo's debug
-        // profile, ./run-local.sh), opened with Ctrl+Shift+I; never in a release.
+        // profile, cargo run), opened with Ctrl+Shift+I; never in a release.
         .devtools(cfg!(debug_assertions))
         .title("YouTube Music Desktop")
         // Logical pixels, so the scale doesn't matter (window_size.rs).

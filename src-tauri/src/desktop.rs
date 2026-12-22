@@ -9,8 +9,7 @@ use tauri::{AppHandle, Manager};
 pub fn linux_display_setup() {
     use std::env;
 
-    // The AppImage's GTK hook forces x11 before main() runs, so an inherited
-    // value is not the user's choice: pick from the session instead.
+    // Picked from the session, whatever value was inherited.
     let wayland = env::var_os("WAYLAND_DISPLAY").is_some()
         || (env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
             && env::var_os("DISPLAY").is_none());
@@ -22,7 +21,7 @@ pub fn linux_display_setup() {
         env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "0");
     }
 
-    // Debian's WebKitGTK (bundled in the AppImage) switches NVIDIA to slow
+    // Debian's WebKitGTK switches NVIDIA to slow
     // shared-memory rendering; this is that patch's own opt-out. Upstream
     // WebKit ignores it. A value the user set is kept.
     if env::var_os("WEBKIT_FORCE_DMABUF_RENDERER").is_none() {
@@ -119,9 +118,8 @@ pub fn open_url(app: &AppHandle, url: &str) {
     }
 }
 
-/// Inside the AppImage, GTK's startup hook and linux_display_setup() change
-/// variables a browser would inherit and then fail to start with. Run
-/// xdg-open with the environment the user's session had.
+/// Run xdg-open without the variables linux_display_setup() sets: they're for
+/// this app, and the browser would inherit them.
 #[cfg(target_os = "linux")]
 fn open_url_clean_env(url: &str) -> Result<(), String> {
     use std::process::{Command, Stdio};
@@ -130,60 +128,13 @@ fn open_url_clean_env(url: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    clean_appimage_env(&mut cmd);
+    for key in ["GDK_BACKEND", "WEBKIT_DISABLE_DMABUF_RENDERER", "WEBKIT_FORCE_DMABUF_RENDERER"] {
+        cmd.env_remove(key);
+    }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     // Reap it so it doesn't linger as a zombie.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     Ok(())
-}
-
-/// Takes out of `cmd`'s environment everything that belongs to the AppImage.
-#[cfg(target_os = "linux")]
-fn clean_appimage_env(cmd: &mut std::process::Command) {
-    const ALWAYS: [&str; 9] = [
-        "GTK_THEME",
-        "GDK_BACKEND",
-        "WEBKIT_DISABLE_DMABUF_RENDERER",
-        "WEBKIT_FORCE_DMABUF_RENDERER",
-        "APPDIR",
-        "APPIMAGE",
-        "ARGV0",
-        "OWD",
-        "GTK_DATA_PREFIX",
-    ];
-    const PATH_LISTS: [&str; 5] = [
-        "XDG_DATA_DIRS",
-        "XDG_CONFIG_DIRS",
-        "PATH",
-        "LD_LIBRARY_PATH",
-        "GI_TYPELIB_PATH",
-    ];
-    let Some(appdir) = std::env::var_os("APPDIR").and_then(|d| d.into_string().ok()) else {
-        return;
-    };
-    let appdir = appdir.trim_end_matches('/').to_string();
-    for (key, value) in std::env::vars_os() {
-        let (Some(key), Some(value)) = (key.to_str(), value.to_str()) else {
-            continue;
-        };
-        if ALWAYS.contains(&key) {
-            cmd.env_remove(key);
-        } else if !value.contains(&appdir) {
-            continue;
-        } else if PATH_LISTS.contains(&key) {
-            let kept: Vec<&str> = value
-                .split(':')
-                .filter(|p| !p.is_empty() && !p.starts_with(&appdir))
-                .collect();
-            if kept.is_empty() {
-                cmd.env_remove(key);
-            } else {
-                cmd.env(key, kept.join(":"));
-            }
-        } else {
-            cmd.env_remove(key);
-        }
-    }
 }

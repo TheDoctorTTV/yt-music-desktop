@@ -5,12 +5,11 @@
 //! hours, and has one button: Check for updates, Update or Downgrade. The
 //! release notes on About come from the same list.
 //!
-//! Installing downloads this platform's file from the release and swaps it in:
-//!
-//! - Linux: replaces the running AppImage, then restarts. The Arch package
-//!   is updated by pacman (or the AUR helper) instead.
-//! - Windows: renames the running exe to `<exe>.old`, puts the new one in its
-//!   place, then restarts. The `.old` file is deleted on the next launch.
+//! Installing is for Windows only: it downloads the exe from the release,
+//! renames the running one to `<exe>.old`, puts the new one in its place, then
+//! restarts. The `.old` file is deleted on the next launch. On Linux the
+//! system's package manager updates the app; About only says there's a new
+//! version.
 //!
 //! Nothing installs on its own: the user always presses Update.
 
@@ -22,7 +21,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(windows)]
 use tauri::Manager;
 
 use crate::warn;
@@ -149,16 +148,12 @@ fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-/// The file in a release that installs on this platform: the AppImage on
-/// Linux, the portable exe on Windows. Debug builds are never picked.
+/// The file in a release that installs on this platform: the portable exe on
+/// Windows, none elsewhere. Debug builds are never picked.
 fn pick_asset(assets: &[Value]) -> Option<(String, String)> {
-    let ext = if cfg!(windows) {
-        ".exe"
-    } else if cfg!(target_os = "linux") {
-        ".appimage"
-    } else {
+    if !cfg!(windows) {
         return None;
-    };
+    }
     let arch = std::env::consts::ARCH;
     let other_arch = |n: &str| {
         let arm = n.contains("aarch64") || n.contains("arm64");
@@ -170,7 +165,7 @@ fn pick_asset(assets: &[Value]) -> Option<(String, String)> {
         .map(|a| (text(a, "name"), text(a, "browser_download_url")))
         .filter(|(n, u)| {
             let n = n.to_lowercase();
-            n.ends_with(ext) && !u.is_empty() && !n.contains("-debug") && !other_arch(&n)
+            n.ends_with(".exe") && !u.is_empty() && !n.contains("-debug") && !other_arch(&n)
         })
         .collect();
     // Prefer a file that names this CPU.
@@ -268,27 +263,19 @@ pub async fn check(app: &AppHandle, prerelease: bool) -> Result<UpdateInfo, Stri
 
 // ------------------------------------------------------------- installing
 
-/// The file the download replaces: the running AppImage or exe.
+/// The file the download replaces: the running exe (Windows).
 fn install_target(app: &AppHandle) -> Result<PathBuf, String> {
     if crate::log::DEBUG_BUILD {
         return Err("Debug builds don't update themselves.".into());
-    }
-    #[cfg(target_os = "linux")]
-    {
-        app.env().appimage.map(PathBuf::from).ok_or_else(|| {
-            "Updates install themselves only in the AppImage. Update the Arch package with your package manager, \
-             or get the new version from GitHub."
-                .to_string()
-        })
     }
     #[cfg(windows)]
     {
         tauri::process::current_binary(&app.env()).map_err(|e| format!("Can't find this app's exe: {e}"))
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(windows))]
     {
         let _ = app;
-        Err("In-app install isn't supported on this platform.".to_string())
+        Err("Update the app with your package manager, or get the new version from GitHub.".to_string())
     }
 }
 
@@ -342,8 +329,7 @@ fn check_file_type(path: &Path) -> Result<(), String> {
     std::fs::File::open(path)
         .and_then(|mut f| f.read_exact(&mut head))
         .map_err(|_| "The downloaded file is empty or unreadable".to_string())?;
-    let ok = if cfg!(windows) { head.starts_with(b"MZ") } else { head == *b"\x7fELF" };
-    if ok {
+    if head.starts_with(b"MZ") {
         Ok(())
     } else {
         Err("The downloaded file isn't a valid app for this platform".to_string())
@@ -400,19 +386,6 @@ async fn install_inner(app: &AppHandle, version: &str, prerelease: bool) -> Resu
     apply(app, &target, &part, &rel.version).await
 }
 
-#[cfg(target_os = "linux")]
-async fn apply(app: &AppHandle, target: &Path, part: &Path, version: &str) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let swap = std::fs::set_permissions(part, std::fs::Permissions::from_mode(0o755))
-        .and_then(|_| std::fs::rename(part, target));
-    if let Err(e) = swap {
-        let _ = std::fs::remove_file(part);
-        return Err(format!("Couldn't replace {}: {e}", target.display()));
-    }
-    crate::note!("Installed {version}; restarting");
-    app.restart()
-}
-
 #[cfg(windows)]
 async fn apply(app: &AppHandle, target: &Path, part: &Path, version: &str) -> Result<String, String> {
     // Windows can't overwrite a running exe, but it can rename it.
@@ -431,7 +404,7 @@ async fn apply(app: &AppHandle, target: &Path, part: &Path, version: &str) -> Re
     app.restart()
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(windows))]
 async fn apply(_: &AppHandle, _: &Path, _: &Path, _: &str) -> Result<String, String> {
     Err("In-app install isn't supported on this platform.".into())
 }
@@ -477,8 +450,7 @@ mod tests {
     fn channels_and_assets() {
         let all = vec![
             json!({ "tag_name": "v2.0.0-beta2", "prerelease": true, "assets": [
-                { "name": "YouTube-Music-Desktop-2.0.0-beta2-debug-x86_64.AppImage", "browser_download_url": "https://x/debug" },
-                { "name": "YouTube-Music-Desktop-2.0.0-beta2-x86_64.AppImage", "browser_download_url": "https://x/appimage" },
+                { "name": "YouTube-Music-Desktop-2.0.0-beta2-debug.exe", "browser_download_url": "https://x/debug" },
                 { "name": "YouTube-Music-Desktop-2.0.0-beta2.exe", "browser_download_url": "https://x/exe" },
                 { "name": "youtube-music-desktop-2.0.0beta2-1-x86_64.pkg.tar.zst", "browser_download_url": "https://x/pkg" }
             ] }),
@@ -488,11 +460,8 @@ mod tests {
         let pre = channel(&all, true);
         assert_eq!(pre.len(), 1);
         assert_eq!(pre[0].version, "2.0.0-beta2");
-        if cfg!(target_os = "linux") {
-            assert_eq!(pre[0].asset_url, "https://x/appimage");
-        } else if cfg!(windows) {
-            assert_eq!(pre[0].asset_url, "https://x/exe");
-        }
+        // Linux: the package manager updates the app, so no file is picked.
+        assert_eq!(pre[0].asset_url, if cfg!(windows) { "https://x/exe" } else { "" });
         let stable = channel(&all, false);
         assert_eq!((stable.len(), stable[0].relation), (1, "older"));
     }

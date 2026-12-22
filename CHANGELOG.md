@@ -7,6 +7,21 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Added
+- A `.deb` for Ubuntu 24.04+ and Debian 13+, and an `.rpm` for Fedora. They
+  use the system's libraries, so they're about 4 MB.
+- A license: GPL-3.0.
+
+### Changed
+- Linux: links open in the browser without the app's own display settings.
+
+### Removed
+- The AppImage. It bundled its own copy of the system's web view and media
+  libraries, which made it about 185 MB. If you use it, switch to the
+  package for your distro; it won't update any further.
+- Updating from inside the app on Linux: your package manager does that.
+  About still says when there's a new version.
+
 ## [2.0.0-beta3] - 2026-12-22
 
 ### Added

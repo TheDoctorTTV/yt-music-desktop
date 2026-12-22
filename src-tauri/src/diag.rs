@@ -160,11 +160,7 @@ fn read(path: &str) -> String {
 }
 
 fn executable() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    match std::env::var("APPIMAGE") {
-        Ok(image) => format!("{exe} (AppImage {image})"),
-        Err(_) => exe,
-    }
+    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
 }
 
 #[cfg(target_os = "linux")]

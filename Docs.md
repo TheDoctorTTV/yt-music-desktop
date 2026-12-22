@@ -209,7 +209,7 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   new window, Copy image address, Inspect…) never opens, and browser
   shortcuts (reload, print, save, find, zoom, view source) do nothing. The
   web inspector exists only in development builds (cargo's debug profile,
-  `./run-local.sh`; `.devtools(cfg!(debug_assertions))`), opened with
+  `cargo run`; `.devtools(cfg!(debug_assertions))`), opened with
   Ctrl+Shift+I. Right-clicking a song, album, playlist, artist, search
   suggestion, the top result or a page's header opens its menu as YouTube
   Music has it (`music::menu`, from each item's `menuRenderer` or a Speed
@@ -281,53 +281,101 @@ the engine in `js/`. The plan for the rest of 2.0 is in PLAN-2.0.md.
 
 ## Building
 
-```sh
-./install-deps.sh           # Linux build dependencies (pacman, dnf or apt)
-./install-deps.sh windows   # plus clang/lld, the Windows target and cargo-xwin
-./build-linux.sh            # AppImage  -> dist/YouTube-Music-Desktop-<version>-x86_64.AppImage
-./build-arch.sh             # Arch pkg  -> dist/yt-music-desktop-<version>-1-x86_64.pkg.tar.zst
-./build-windows.sh          # Windows   -> dist/YouTube-Music-Desktop-<version>.exe
-./build-all.sh              # all of them (skips Arch where makepkg is missing)
-```
-
-Rust comes from [rustup](https://rustup.rs). `install-deps.sh` installs the
-Tauri CLI with cargo if it's missing.
-
-### Where the AppImage gets its libraries
-
-The AppImage bundles WebKitGTK, GTK and GStreamer from the system the build
-runs on, and only runs on systems with the same or a newer glibc. Releases
-are built in a Debian 13 container (glibc 2.41). To do the same locally:
+Releases are built by GitHub Actions (see Releases). To build one yourself,
+install Rust from [rustup](https://rustup.rs), then the Tauri CLI:
 
 ```sh
-distrobox create -n ytmd-build -i debian:13
-distrobox enter ytmd-build
-./install-deps.sh
-./build-linux.sh
+cargo install tauri-cli --version "^2" --locked
 ```
 
-`bundleMediaFramework` in `tauri.conf.json` bundles GStreamer, which plays
-the music; linuxdeploy's GStreamer plugin needs `patchelf` for that (the
-first CI run failed without it, so `install-deps.sh`, the workflow and
-`build-linux.sh` all see to it). In CI the AppImage build runs with
-`--verbose`, so linuxdeploy's own errors show in the log. `build-linux.sh` also bundles the build system's
-`libgpg-error.so.0`, which linuxdeploy skips but the bundled libgcrypt needs.
+and the system packages:
+
+| Distro | Packages |
+|---|---|
+| Arch | `base-devel webkit2gtk-4.1 librsvg xdotool gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav` |
+| Debian, Ubuntu | `build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav` |
+| Fedora | `gcc gcc-c++ make pkgconf-pkg-config openssl-devel webkit2gtk4.1-devel librsvg2-devel libxdo-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav` |
+
+Then, in `src-tauri/`:
+
+```sh
+cargo check                       # look for errors, build nothing
+cargo tauri build --no-bundle     # release build -> target/release/youtube-music-desktop
+```
+
+Use `cargo tauri build`, not `cargo build --release`: Tauri's CLI also turns
+on its production setting (`tauri/custom-protocol`). `--no-bundle` makes just
+the program. The app uses the system's WebKitGTK, GTK and GStreamer (which
+plays the music); nothing is bundled.
+
+There was an AppImage up to 2.0.0 beta 3. It bundled those libraries, which
+made it about 185 MB against 4 MB for the Arch package.
 
 ### Arch package
 
-`./build-arch.sh` packages the current checkout (including uncommitted
-edits) with `packaging/arch/PKGBUILD`, linked against Arch's own WebKitGTK.
+The `arch` job in `release.yml` builds it in an Arch container with
+`packaging/arch/PKGBUILD`, linked against Arch's own WebKitGTK.
 The `-` in a version is dropped for pacman (`2.0.0-beta3` → `2.0.0beta3`),
 which sorts before `2.0.0`. The first two betas used `2.0.0_beta1`, which
 pacman sorts *after* `2.0.0`, so they need one update by hand.
 
 The package is named `yt-music-desktop` because `youtube-music-desktop` is an
-unrelated AUR package. The executable is still `youtube-music-desktop`.
-`./prepare-aur.sh` makes the AUR recipe from a published tag; see RELEASING.md.
+unrelated AUR package. The executable is still `youtube-music-desktop`. The
+app isn't on the AUR: it has its own pacman repository (see Releases).
+
+### .deb and .rpm
+
+The `deb-rpm` job in `release.yml` builds the program once, on Ubuntu 24.04,
+and [nfpm](https://nfpm.goreleaser.com) packs it twice from
+`packaging/nfpm.yaml`:
+
+```
+cargo build ─► youtube-music-desktop ─► nfpm ─┬─► .deb
+                                              └─► .rpm
+```
+
+- **Why Ubuntu 24.04:** a program needs the glibc it was built with or newer.
+  Its 2.39 covers Ubuntu 24.04, Debian 13, Fedora 40 and newer; Debian 12 and
+  Ubuntu 22.04 are too old.
+- **Dependencies** are listed per format, because the names differ. apt and
+  dnf install the missing ones. `dpkg -i` and `rpm -i` don't: use
+  `apt install ./file.deb` and `dnf install ./file.rpm`.
+- **Versions:** `2.0.0-beta3` becomes `2.0.0~beta3` inside the packages. `~`
+  sorts before `2.0.0`; with `-`, apt would think the beta is newer than the
+  final version. File names keep the `-`.
+- **Test:** `test-pkgs` installs them on clean Ubuntu, Debian and Fedora
+  containers and checks every library is found. It doesn't start the app.
+
+To make them yourself, install nfpm, build the app, then in the project folder:
+
+```sh
+export PKG_VERSION='2.0.0~beta3'
+mkdir -p dist
+nfpm package -f packaging/nfpm.yaml -p deb -t dist/
+nfpm package -f packaging/nfpm.yaml -p rpm -t dist/
+```
+
+They then need your system's glibc or newer, whatever the package says.
 
 ### Windows
 
 Cross-built from Linux with cargo-xwin: one portable `.exe`, no installer.
+Install `clang`, `lld` and `llvm`, then once:
+
+```sh
+rustup target add x86_64-pc-windows-msvc
+cargo install --locked cargo-xwin
+```
+
+and in `src-tauri/`:
+
+```sh
+# Accepts Microsoft's license for the C runtime and SDK it downloads.
+export XWIN_ACCEPT_LICENSE=1
+cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle
+# -> target/x86_64-pc-windows-msvc/release/youtube-music-desktop.exe
+```
+
 It uses the WebView2 runtime that comes with Windows 10 and 11. Media
 controls are `smtc.rs` (see Features). Every window starts WebView2 with the
 same flags (`desktop::WEBVIEW2_ARGS`): wry's defaults, plus
@@ -338,9 +386,13 @@ gets a click and would otherwise refuse to start a song.
 
 ## Development
 
-`./run-local.sh` builds what changed and starts a debug build. The output
-also goes to `/tmp/ytmd-local.log`. Close any installed copy first; only one
-copy runs at a time.
+In `src-tauri/`:
+
+```sh
+cargo run --features debug-page   # builds what changed, then starts a debug build
+```
+
+Close any installed copy first; only one copy runs at a time.
 
 ### The log (every build)
 
@@ -370,12 +422,9 @@ name is only logged in debug builds.
 
 ### Debug builds
 
-```sh
-./build-linux.sh --debug     # dist/YouTube-Music-Desktop-<version>-debug-x86_64.AppImage
-./build-windows.sh --debug   # dist/YouTube-Music-Desktop-<version>-debug.exe
-```
-
-`--debug` turns on the Cargo feature `debug-page`. A debug build has:
+`cargo run --features debug-page` starts one. For an optimised one, add `--features debug-page`
+to either `cargo tauri build` command under Building; it lands in the same
+place as the release build. The Cargo feature `debug-page` gives it:
 
 - a **Debug page** in the sidebar: buttons to show or reload the hidden
   engine window, and the **Console** (live log, Copy all). There's no
@@ -401,14 +450,13 @@ name is only logged in debug builds.
   on are written first, and the last 10 files are kept. **Open log folder**
   opens that folder. The cache folder rather than the repository: it works
   the same for any debug build wherever it runs, and the log has account
-  tokens in it, which must never end up in git. (`./run-local.sh` also
-  copies the terminal output to `/tmp/ytmd-local.log`.)
+  tokens in it, which must never end up in git.
 
 What the log records:
 
 | Area | Lines |
 |---|---|
-| System (`diag.rs`, at startup) | App and Tauri version, web view version (WebKitGTK/WebView2), OS and kernel, CPU and threads, memory, each GPU with its driver, session type and desktop, the display variables `desktop.rs` set, executable or AppImage path, config/data/cache folders, locale |
+| System (`diag.rs`, at startup) | App and Tauri version, web view version (WebKitGTK/WebView2), OS and kernel, CPU and threads, memory, each GPU with its driver, session type and desktop, the display variables `desktop.rs` set, executable path, config/data/cache folders, locale |
 | Startup | Settings loaded, main window created, engine window created, setup done, UI page loaded |
 | Engine page | Load started/finished and how long it took; the page's own timing (DNS, connect, first byte, DOM ready, load), resource counts and sizes, the slowest downloads, whether `ytcfg` and the YouTube Music app are there; status changes with the reason; URL changes; slow or lost poll answers |
 | Player | Track changes (ID, title, artist, length, album), play state changes, player actions from the UI, Play requests, each queue read (items, which plays, where autoplay starts, source, chips, Related found) |
@@ -486,16 +534,16 @@ both windows, so it's unchanged there.
 WebKitGTK's own helper programs, started by WebKit under fixed names; the
 app can't rename them. The app's own process is `youtube-music-desktop`.
 
-`main.rs` sets these before GTK starts (a value you set yourself is kept):
+`main.rs` sets these before GTK starts (for the two `WEBKIT_` ones, a value
+you set yourself is kept):
 
-- `GDK_BACKEND`: Wayland on a Wayland session, X11 otherwise. The AppImage's
-  GTK hook would force X11.
+- `GDK_BACKEND`: Wayland on a Wayland session, X11 otherwise.
 - `WEBKIT_DISABLE_DMABUF_RENDERER=0`: keeps GPU rendering on.
-- `WEBKIT_FORCE_DMABUF_RENDERER=1`: Debian's WebKitGTK (in the AppImage)
+- `WEBKIT_FORCE_DMABUF_RENDERER=1`: Debian's WebKitGTK
   switches NVIDIA to slow shared-memory rendering; this opts out.
 
-Links opened from the app go through `xdg-open` with the AppImage's own
-variables removed, or the browser can fail to start.
+Links opened from the app go through `xdg-open` with these three removed, so
+the browser doesn't inherit them.
 
 ## Features
 
@@ -591,18 +639,18 @@ Linux: `~/.local/share/net.thedoctorttv.ytmusicdesktop/`. Windows:
 `%LOCALAPPDATA%\net.thedoctorttv.ytmusicdesktop\`. The window size and
 position are saved there too (the engine and sign-in windows are left out
 of that). Settings are in `~/.config/net.thedoctorttv.ytmusicdesktop/settings.json`
-(Windows: `%APPDATA%\net.thedoctorttv.ytmusicdesktop\`). The AppImage, Arch package and dev build share
+(Windows: `%APPDATA%\net.thedoctorttv.ytmusicdesktop\`). The installed app and the dev build share
 it. The 1.x (Qt/Chromium) profile isn't carried over: sign in again.
 
 ## Releases
 
-`.github/workflows/release.yml` builds the three files on GitHub and
+`.github/workflows/release.yml` builds the files on GitHub and
 publishes them:
 
 ```
-checks ─┬─► appimage (debian:13 container, build-linux.sh)   ─┐
-        ├─► arch     (archlinux container, build-arch.sh)     ├─► publish ─► pacman-repo (tags only)
-        └─► windows  (debian:13 container, build-windows.sh) ─┘
+checks ─┬─► arch     (archlinux container, makepkg)          ─┐
+        ├─► deb-rpm  (ubuntu:24.04, nfpm) ─► test-pkgs       ├─► publish ─► pacman-repo (tags only)
+        └─► windows  (debian:13 container, cargo-xwin)       ─┘
 ```
 
 A tag push publishes the release; **Run workflow** stops after the builds and
@@ -616,6 +664,8 @@ only on `main`, so run the workflow on `main` now and then to keep them warm.
 2. In `CHANGELOG.md`, rename `[Unreleased]` to `[<version>] - <date>` and add
    a new empty `[Unreleased]` above it.
 3. Commit, then `git tag v<version>` and `git push origin v<version>`.
+
+Never move a published tag to another commit; release a new version instead.
 
 The `checks` job fails in seconds if the tag isn't `v` + the Cargo.toml
 version, `prerelease` isn't a boolean, or CHANGELOG.md has no notes for that
@@ -681,13 +731,13 @@ releases), the platform and how it was installed, and when it last checked.
   is newer; Downgrade when the running version is newer than everything in
   the channel. Update and Downgrade open the same dialog as confirmation.
   It only ever targets the channel's newest version.
-- **Installing:** downloads this platform's file from the release
-  (the AppImage or the portable exe; debug builds never), checks it is an
-  ELF or exe, and swaps it in: the AppImage is replaced, the running exe is
-  renamed to `<exe>.old` (deleted on the next start). Then the app
-  restarts. The download address is looked up again in Rust, never taken
-  from the page, and must be under this repo's releases. Not possible for
-  the Arch package (pacman owns it) or debug builds: About says why.
+- **Installing (Windows only):** downloads the portable exe from the
+  release, checks it is an exe, and swaps it in: the running exe is renamed
+  to `<exe>.old` (deleted on the next start). Then the app restarts. The
+  download address is looked up again in Rust, never taken from the page,
+  and must be under this repo's releases. Not possible on Linux (the package
+  manager owns the app) or in debug builds: About says so when there's a new
+  version.
 - **Release notes:** the dialog (the SmartHome app's, with its
   grow-from-the-button animation) shows what Update would install, else the
   running version's, else the newest. The Markdown is drawn by `renderNotes`

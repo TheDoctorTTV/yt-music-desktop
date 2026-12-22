@@ -1,12 +1,12 @@
-# Local source snapshot recipe, used by ./build-arch.sh. It fills in pkgver
-# and the snapshot's checksum; no Git commit is required.
+# Used by the arch job in .github/workflows/release.yml, which fills in pkgver
+# and makes the source archive from the checkout (so there's no checksum).
 pkgname=yt-music-desktop
 pkgver=0
 pkgrel=1
 pkgdesc='Unofficial YouTube Music desktop app with media controls, synced lyrics and Discord Rich Presence'
 arch=('x86_64')
 url='https://github.com/TheDoctorTTV/yt-music-desktop'
-# This repository has not declared a license; do not invent a license grant.
+license=('GPL-3.0-only')
 depends=('webkit2gtk-4.1' 'gtk3' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav')
 makedepends=('cargo')
 conflicts=('youtube-music-desktop')
@@ -16,7 +16,7 @@ source=('yt-music-desktop-source.tar.gz')
 sha256sums=('SKIP')
 
 _target() {
-  # build-arch.sh points this at src-tauri/target so rebuilds are incremental.
+  # The workflow points this at src-tauri/target, which it keeps between runs.
   echo "${YTMD_CARGO_TARGET_DIR:-$srcdir/target}"
 }
 

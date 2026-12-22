@@ -21,8 +21,8 @@ pub struct AppInfo {
     /// Debug build: show the Debug page.
     debug: bool,
     os: &'static str,
-    /// How this copy was installed, for About's Platform line: "AppImage",
-    /// "package" (Arch), "portable" (Windows exe) or "debug".
+    /// How this copy was installed, for About's Platform line: "package"
+    /// (Linux), "portable" (Windows exe) or "debug".
     install: &'static str,
 }
 
@@ -36,8 +36,6 @@ pub fn app_info() -> AppInfo {
             "debug"
         } else if cfg!(windows) {
             "portable"
-        } else if std::env::var_os("APPIMAGE").is_some() {
-            "AppImage"
         } else {
             "package"
         },

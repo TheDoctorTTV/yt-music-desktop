@@ -1,13 +1,13 @@
-# Builds the Linux AppImage, the native Arch package and the Windows .exe.
+# Builds the Arch package, the .deb, the .rpm and the Windows .exe.
 #
 #   Push a tag  v<version>  -> builds, then publishes a GitHub release with
 #                              CHANGELOG.md's "## [<version>]" section as notes.
 #   "Run workflow" button    -> builds only; files are attached to the run as
 #                              artifacts, no release is made (a test build).
 #
-#   checks ─┬─► appimage (debian:13 container)     ─┐
-#           ├─► arch     (archlinux container)      ├─► publish ─► pacman-repo (tags only)
-#           └─► windows  (debian:13 container)     ─┘
+#   checks ─┬─► arch     (archlinux container)                 ─┐
+#           ├─► deb-rpm  (ubuntu:24.04 container) ─► test-pkgs  ├─► publish ─► pacman-repo (tags only)
+#           └─► windows  (debian:13 container)                  ─┘
 #
 # Pre-release or latest comes from `prerelease` under [package.metadata] in
 # src-tauri/Cargo.toml. Details: Docs.md, "Releases".
@@ -84,50 +84,6 @@ jobs:
           name: release-notes
           path: release-notes.md
 
-  # ---------------------------------------------------------------- AppImage
-  # Debian 13: the AppImage bundles the builder's WebKitGTK, GTK and GStreamer,
-  # and older ones failed on NVIDIA + Wayland in the smartplugs project. Runs
-  # on distros with glibc 2.41 or newer.
-  appimage:
-    needs: checks
-    runs-on: ubuntu-24.04
-    container: debian:13
-    timeout-minutes: 90
-    steps:
-      # Before checkout: the container starts with almost nothing.
-      - name: Install system packages
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates git curl wget file xz-utils zstd patchelf \
-            build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
-
-      - uses: actions/checkout@v4
-
-      - name: Install Rust
-        run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: tauri-cli@2
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          save-if: ${{ github.ref == 'refs/heads/main' }}   # see "Caches" at the top
-
-      - name: Build the AppImage
-        run: ./build-linux.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: appimage
-          path: dist/*.AppImage
-          if-no-files-found: error
-
   # ---------------------------------------------------------------- Arch
   # Built against Arch's own WebKitGTK, like a user's makepkg would. makepkg
   # refuses to run as root, so the build runs as a "builder" user.
@@ -151,10 +107,25 @@ jobs:
           workspaces: src-tauri
           save-if: ${{ github.ref == 'refs/heads/main' }}   # see "Caches" at the top
 
+      # pacman versions can't contain "-": 2.0.0-beta3 becomes 2.0.0beta3. Not
+      # 2.0.0_beta3: pacman sorts that after 2.0.0, so betas would never update
+      # to it. The PKGBUILD expects the source as an archive next to it.
+      - name: Prepare the PKGBUILD
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+        run: |
+          mkdir -p dist arch-work
+          tar -czf arch-work/yt-music-desktop-source.tar.gz --exclude=src-tauri/target \
+            --transform='s,^,yt-music-desktop/,' src-tauri icons packaging
+          sed "s/^pkgver=.*/pkgver=${VERSION//-/}/" packaging/arch/PKGBUILD > arch-work/PKGBUILD
+
+      # YTMD_CARGO_TARGET_DIR: build in the folder rust-cache restores.
       - name: Build the Arch package
         run: |
-          chown -R builder: "$GITHUB_WORKSPACE"
-          su builder -c "cd '$GITHUB_WORKSPACE' && ./build-arch.sh"
+          export PKGDEST="$PWD/dist" YTMD_CARGO_TARGET_DIR="$PWD/src-tauri/target"
+          chown -R builder: "$PWD"
+          cd arch-work
+          su builder -c 'makepkg --nocheck'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -162,9 +133,103 @@ jobs:
           path: dist/*.pkg.tar.zst
           if-no-files-found: error
 
+  # ---------------------------------------------------------------- .deb and .rpm
+  # One build, packaged twice (packaging/nfpm.yaml). Ubuntu 24.04 because a
+  # program needs the glibc it was built with or newer: 2.39 covers Ubuntu
+  # 24.04, Debian 13, Fedora 40 and everything newer.
+  deb-rpm:
+    needs: checks
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 90
+    steps:
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git curl build-essential pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+
+      # To update: the new version, and its checksum from the release's checksums.txt.
+      - name: Install nfpm
+        env:
+          NFPM_VERSION: 2.49.2
+          NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+        run: |
+          curl -fsSL -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "$NFPM_SHA256  /tmp/nfpm.tar.gz" | sha256sum -c
+          tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}   # see "Caches" at the top
+
+      # The same command as the Arch PKGBUILD.
+      - name: Build the app
+        run: cd src-tauri && cargo build --release --features tauri/custom-protocol
+
+      # "~" only inside the packages: GitHub changes it in file names.
+      - name: Make the packages
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+        run: |
+          export PKG_VERSION="${VERSION/-/"~"}"
+          mkdir -p dist
+          nfpm package -f packaging/nfpm.yaml -p deb -t "dist/yt-music-desktop-$VERSION-amd64.deb"
+          nfpm package -f packaging/nfpm.yaml -p rpm -t "dist/yt-music-desktop-$VERSION-x86_64.rpm"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-rpm
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  # Installs the packages on clean systems: a wrong dependency name, a missing
+  # library or a too new glibc stops the release here. It doesn't start the app.
+  test-pkgs:
+    needs: deb-rpm
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:13', 'fedora:latest']
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-rpm
+          path: pkgs
+
+      - name: Install the package
+        run: |
+          if command -v apt-get >/dev/null; then
+            apt-get update
+            apt-get install -y --no-install-recommends ./pkgs/*.deb
+          else
+            dnf install -y --setopt=install_weak_deps=False ./pkgs/*.rpm
+          fi
+
+      - name: Check its libraries
+        run: |
+          libs=$(ldd /usr/bin/youtube-music-desktop 2>&1 || true)   # it fails on a too new glibc
+          echo "$libs"
+          ! grep 'not found' <<<"$libs"
+
   # ---------------------------------------------------------------- Windows
-  # Cross-built with cargo-xwin. The .exe doesn't depend on the build
-  # machine's libraries; Debian 13 is used to match the AppImage job.
+  # Cross-built with cargo-xwin: a single portable .exe, no installer. It
+  # doesn't depend on the build machine's libraries.
   windows:
     needs: checks
     runs-on: ubuntu-24.04
@@ -212,7 +277,15 @@ jobs:
           key: xwin-debian13-v1
 
       - name: Build Windows
-        run: XWIN_CACHE_DIR="$PWD/.xwin-cache" ./build-windows.sh
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+          XWIN_ACCEPT_LICENSE: 1   # Microsoft's C runtime and Windows SDK license
+        run: |
+          export XWIN_CACHE_DIR="$PWD/.xwin-cache"
+          (cd src-tauri && cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --no-bundle)
+          mkdir -p dist
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/youtube-music-desktop.exe \
+            "dist/YouTube-Music-Desktop-$VERSION.exe"
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/main' && steps.xwin-cache.outputs.cache-hit != 'true'
@@ -228,10 +301,10 @@ jobs:
 
   # ---------------------------------------------------------------- publish
   # Tags only. A manual run stops after the builds: its files are the
-  # "appimage", "arch" and "windows" artifacts on the run's page.
+  # "arch", "deb-rpm" and "windows" artifacts on the run's page.
   publish:
     if: github.ref_type == 'tag'
-    needs: [checks, appimage, arch, windows]
+    needs: [checks, arch, test-pkgs, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

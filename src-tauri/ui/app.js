@@ -1818,7 +1818,7 @@ async function withSpinner(btn, fn) {
 }
 
 const PLATFORM_NAMES = { linux: "Linux", windows: "Windows", macos: "macOS" };
-const INSTALL_NAMES = { AppImage: "AppImage", package: "Arch package", portable: "portable exe", debug: "debug build" };
+const INSTALL_NAMES = { package: "system package", portable: "portable exe", debug: "debug build" };
 const platformName = () => PLATFORM_NAMES[info.os] || info.os || "this platform";
 
 /** The release the button would install, or null when there's nothing to do. */
