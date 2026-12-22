@@ -6,7 +6,7 @@
 #                              artifacts, no release is made (a test build).
 #
 #   checks ─┬─► appimage (debian:13 container)     ─┐
-#           ├─► arch     (archlinux container)      ├─► publish (tags only)
+#           ├─► arch     (archlinux container)      ├─► publish ─► pacman-repo (tags only)
 #           └─► windows  (debian:13 container)     ─┘
 #
 # Pre-release or latest comes from `prerelease` under [package.metadata] in
@@ -251,3 +251,17 @@ jobs:
           mv dist/release-notes.md .
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md "$flag"
+
+  # ----------------------------------------------------------- pacman-repo
+  # Tags only. Puts the new Arch package in the pacman repository on GitHub
+  # Pages. If this fails the release itself is still out: fix it and re-run
+  # this job.
+  pacman-repo:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    secrets:
+      PACMAN_SIGNING_KEY: ${{ secrets.PACMAN_SIGNING_KEY }}

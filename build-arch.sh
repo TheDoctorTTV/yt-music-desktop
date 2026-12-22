@@ -13,8 +13,9 @@ root=$PWD
 command -v makepkg >/dev/null || fail "makepkg not found: run this on Arch, or in an Arch distrobox/container."
 (( EUID != 0 )) || fail "makepkg refuses to run as root. Run this as a normal user."
 
-# pacman versions can't contain '-': 2.0.0-beta1 becomes 2.0.0_beta1.
-pkgver=${VERSION//-/_}
+# pacman versions can't contain '-': 2.0.0-beta1 becomes 2.0.0beta1. Not
+# 2.0.0_beta1: pacman sorts that after 2.0.0, so betas would never update to it.
+pkgver=${VERSION//-/}
 say "Building YouTube Music Desktop $VERSION for Arch (pkgver $pkgver)…"
 
 work="$root/dist/arch-work"

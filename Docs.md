@@ -317,7 +317,9 @@ first CI run failed without it, so `install-deps.sh`, the workflow and
 
 `./build-arch.sh` packages the current checkout (including uncommitted
 edits) with `packaging/arch/PKGBUILD`, linked against Arch's own WebKitGTK.
-Versions with a `-` become `_` for pacman (`2.0.0-beta1` → `2.0.0_beta1`).
+The `-` in a version is dropped for pacman (`2.0.0-beta3` → `2.0.0beta3`),
+which sorts before `2.0.0`. The first two betas used `2.0.0_beta1`, which
+pacman sorts *after* `2.0.0`, so they need one update by hand.
 
 The package is named `yt-music-desktop` because `youtube-music-desktop` is an
 unrelated AUR package. The executable is still `youtube-music-desktop`.
@@ -599,7 +601,7 @@ publishes them:
 
 ```
 checks ─┬─► appimage (debian:13 container, build-linux.sh)   ─┐
-        ├─► arch     (archlinux container, build-arch.sh)     ├─► publish (tags only)
+        ├─► arch     (archlinux container, build-arch.sh)     ├─► publish ─► pacman-repo (tags only)
         └─► windows  (debian:13 container, build-windows.sh) ─┘
 ```
 
@@ -619,7 +621,52 @@ The `checks` job fails in seconds if the tag isn't `v` + the Cargo.toml
 version, `prerelease` isn't a boolean, or CHANGELOG.md has no notes for that
 version.
 
-**Updates in the app** (`updates.rs`, as in the SmartHome app). About shows
+### Pacman repository
+
+The Arch package can't update itself, so each release also goes into a signed
+pacman repository on GitHub Pages:
+
+```
+GitHub releases ─► build-repo.sh ─► signed packages + database ─► GitHub Pages ─► pacman -Syu
+```
+
+`.github/workflows/pages.yml` runs `packaging/pacman-repo/build-repo.sh`,
+after `publish` on a tag push or with its own **Run workflow** button (only
+shown once the file is on the default branch). It rebuilds the whole site
+from the releases each time, with only the newest package in each repository:
+
+| Repository | Contains |
+|---|---|
+| `[ytmdesktop]` | newest normal release |
+| `[ytmdesktop-beta]` | newest release of either kind, so beta users also get the final version |
+
+Packages with a `_` in their version (2.0.0 beta 1 and 2) are left out: they
+would never update to 2.0.0.
+
+**For users:** `add-repo.sh` (made from `add-repo.sh.in`) trusts the signing
+key, writes `/etc/pacman.d/ytmdesktop.conf` and adds an `Include` line for it
+to `/etc/pacman.conf`. Packages and database must both be signed. Run it
+again with or without `beta` to switch, or with `remove` to undo it:
+
+```sh
+curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s remove
+```
+
+`sudo pacman -Syu yt-music-desktop` names the package on purpose: pacman then
+installs the repository's version even over a `_beta` one it thinks is newer.
+
+**One-time setup:**
+
+1. Make a signing key without a passphrase (CI can't type one), and back it up
+   somewhere safe. If it's lost, every user has to run `add-repo.sh` again.
+2. Save the private key as the repository secret `PACMAN_SIGNING_KEY`.
+3. Settings → Pages → Source: **GitHub Actions**.
+4. Settings → Environments → `github-pages` → Deployment branches and tags:
+   add the tag rule `v*`. By default only the default branch may deploy.
+
+### Updates in the app
+
+**How it works** (`updates.rs`, as in the SmartHome app). About shows
 the update status (Up to date / Update available / Newer than all
 releases), the platform and how it was installed, and when it last checked.
 

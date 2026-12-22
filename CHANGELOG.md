@@ -7,6 +7,15 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Added
+- Arch: a pacman repository, so the app updates with `pacman -Syu`. How to
+  add it is in the README.
+
+### Fixed
+- Arch: pre-releases now update to the final version. Coming from 2.0.0
+  beta 1 or 2, update once by hand: add the pre-release repository, then
+  run `sudo pacman -Syu yt-music-desktop`.
+
 ## [2.0.0-beta2] - 2026-12-21
 
 ### Added

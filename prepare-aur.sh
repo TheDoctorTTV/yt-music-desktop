@@ -7,7 +7,7 @@ source ./build-common.sh
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "Cannot read the version from src-tauri/Cargo.toml."
 command -v makepkg >/dev/null || fail "makepkg not found: run this on Arch."
-pkgver=${VERSION//-/_}
+pkgver=${VERSION//-/}
 output=dist/aur
 mkdir -p "$output"
 archive="$output/yt-music-desktop-$VERSION.tar.gz"
