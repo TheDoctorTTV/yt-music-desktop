@@ -16,6 +16,7 @@ mod music;
 mod player;
 mod releases;
 mod settings;
+mod window_size;
 
 fn main() {
     log::init();

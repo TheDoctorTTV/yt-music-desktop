@@ -18,6 +18,9 @@ pub struct Settings {
     pub sidebar: String,
     /// Discord Rich Presence on or off.
     pub discord: bool,
+    /// Player volume, 0 to 1. YouTube Music puts it back to 100% for each
+    /// new song and every start, so app.rs keeps it (Hub::keep_volume).
+    pub volume: f64,
 }
 
 impl Default for Settings {
@@ -26,6 +29,7 @@ impl Default for Settings {
             theme: "amethyst".into(),
             sidebar: "left".into(),
             discord: false,
+            volume: 1.0,
         }
     }
 }
@@ -40,6 +44,7 @@ impl Settings {
         if self.sidebar != "left" && self.sidebar != "right" {
             self.sidebar = defaults.sidebar;
         }
+        self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { defaults.volume };
         self
     }
 }

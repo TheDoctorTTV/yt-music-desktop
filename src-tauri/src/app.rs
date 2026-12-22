@@ -17,11 +17,13 @@ use serde::Serialize;
 use tauri::webview::{Color, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+use tauri_plugin_window_state::StateFlags;
+
 use crate::api::Api;
 use crate::discord::Discord;
 use crate::lyrics::Lyrics;
 use crate::player::{self, PlayerState};
-use crate::{commands, debug, desktop, info, settings};
+use crate::{commands, debug, desktop, info, settings, warn};
 
 const PLAYER_JS: &str = include_str!("../js/player.js");
 const QUEUE_JS: &str = include_str!("../js/queue.js");
@@ -32,10 +34,13 @@ pub fn run() {
         // One running copy: opening the app again shows this window instead.
         // Must be the first plugin.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| desktop::show(app)))
-        // Remembers the main window's size and position. The engine and
-        // sign-in windows are left out: the engine must stay hidden.
+        // Remembers the main window's position, maximized and fullscreen.
+        // Not its size: window_size.rs keeps that in logical pixels (the
+        // plugin's physical size comes back too big on scaled Wayland). The
+        // engine and sign-in windows are left out: the engine must stay hidden.
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all().difference(StateFlags::SIZE))
                 .with_denylist(&["engine", "signin"])
                 .build(),
         )
@@ -49,6 +54,9 @@ pub fn run() {
             commands::search,
             commands::search_more,
             commands::search_suggestions,
+            commands::lyrics_panel,
+            commands::comments,
+            commands::comments_more,
             commands::play,
             commands::get_queue,
             commands::get_settings,
@@ -67,6 +75,7 @@ pub fn run() {
         // API depend on it, so its close button (when Debug shows it) only
         // hides it again, and "Show engine window" reopens the same one.
         .on_window_event(|window, event| match (window.label(), event) {
+            ("main", WindowEvent::CloseRequested { .. }) => crate::window_size::save(window),
             ("main", WindowEvent::Destroyed) => window.app_handle().exit(0),
             ("engine", WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
@@ -83,6 +92,10 @@ pub fn run() {
         .expect("error while starting YouTube Music Desktop")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // Quitting with Ctrl+Q skips CloseRequested: save here too.
+                if let Some(main) = app.get_webview_window("main") {
+                    crate::window_size::save(&main.as_ref().window());
+                }
                 if let Some(hub) = app.try_state::<Arc<Hub>>() {
                     hub.shutdown();
                 }
@@ -112,15 +125,19 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         std::env::consts::OS
     );
     crate::diag::system(app);
-    let store = settings::Store::load(app.path().app_config_dir()?);
+    let config_dir = app.path().app_config_dir()?;
+    let (width, height) = crate::window_size::load(&config_dir);
+    let store = settings::Store::load(config_dir);
     let discord_on = store.get().discord;
+    let volume = store.get().volume;
     app.manage(store);
 
     let links = app.clone();
     let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("YouTube Music Desktop")
-        .inner_size(1200.0, 800.0)
-        .min_inner_size(760.0, 520.0)
+        // Logical pixels, so the scale doesn't matter (window_size.rs).
+        .inner_size(width, height)
+        .min_inner_size(crate::window_size::MIN.0, crate::window_size::MIN.1)
         .additional_browser_args(desktop::WEBVIEW2_ARGS)
         // The Amethyst background, so the window never flashes white.
         .background_color(Color(0x2a, 0x1a, 0x33, 255))
@@ -179,7 +196,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(api.clone());
 
     let cache = app.path().app_cache_dir()?;
-    let hub = Arc::new(Hub::new(engine.clone(), main, cache, discord_on, api.clone()));
+    let hub = Arc::new(Hub::new(engine.clone(), main, cache, discord_on, volume, api.clone()));
     app.manage(hub.clone());
     let early = hub.clone();
     tauri::async_runtime::spawn(async move {
@@ -208,6 +225,79 @@ pub struct EngineStatus {
     pub signed_in: Option<bool>,
 }
 
+/// The volume Hub::keep_volume keeps.
+struct Volume {
+    wanted: f64,
+    /// The song it was last put back for, and until when.
+    song: String,
+    enforce_until: Instant,
+    last_applied: Option<Instant>,
+    /// Changed since it was last saved (when).
+    unsaved: Option<Instant>,
+    /// Just chosen in the UI: the engine hasn't caught up yet.
+    quiet_until: Instant,
+}
+
+impl Volume {
+    /// Put back for this long after a song starts: YouTube Music's reset
+    /// can land a moment after the first snapshot of the new song.
+    const ENFORCE: Duration = Duration::from_secs(4);
+    /// Don't send it more often than this while waiting for it to land.
+    const RETRY: Duration = Duration::from_millis(600);
+    /// Saved once it hasn't changed for this long.
+    const SAVE_AFTER: Duration = Duration::from_millis(1500);
+    /// After a change from the UI, snapshots are ignored this long.
+    const QUIET: Duration = Duration::from_millis(1200);
+
+    fn new(wanted: f64) -> Self {
+        let now = Instant::now();
+        Self { wanted, song: String::new(), enforce_until: now, last_applied: None, unsaved: None, quiet_until: now }
+    }
+
+    fn chosen(&mut self, volume: f64) {
+        if (volume - self.wanted).abs() > f64::EPSILON {
+            self.wanted = volume;
+            self.unsaved = Some(Instant::now());
+        }
+    }
+
+    /// From one engine snapshot: the volume to send to the engine, if any,
+    /// and the volume to save, if it's time.
+    fn check(&mut self, song: &str, engine: f64) -> (Option<f64>, Option<f64>) {
+        let now = Instant::now();
+        if song != self.song {
+            self.song = song.to_string();
+            self.enforce_until = now + Self::ENFORCE;
+        }
+        let differs = (engine - self.wanted).abs() > 0.01 && now >= self.quiet_until;
+        let mut apply = None;
+        if differs && now < self.enforce_until {
+            if self.last_applied.is_none_or(|t| now.duration_since(t) >= Self::RETRY) {
+                self.last_applied = Some(now);
+                apply = Some(self.wanted);
+            }
+        } else if differs {
+            // Changed outside the app's own slider: that's the new choice.
+            self.chosen(engine);
+        }
+        let save = match self.unsaved {
+            Some(t) if now.duration_since(t) >= Self::SAVE_AFTER => {
+                self.unsaved = None;
+                Some(self.wanted)
+            }
+            _ => None,
+        };
+        (apply, save)
+    }
+}
+
+/// The song hidden by the player bar's ✕ (Hub::dismiss). `id` is filled in
+/// from the next engine snapshot.
+struct Dismissed {
+    id: Option<String>,
+    at: Instant,
+}
+
 /// Fans each engine snapshot out to the UI, MPRIS, lyrics and Discord.
 pub struct Hub {
     pub engine: WebviewWindow,
@@ -227,21 +317,28 @@ pub struct Hub {
     /// The engine's queue (Up next), read again whenever player.js's
     /// queue key changes, and sent to the UI as the "queue" event.
     queue: Arc<Mutex<QueueState>>,
+    /// The player bar's ✕ was pressed: YouTube Music empties the queue but
+    /// keeps the song in its player (and its server). That song is hidden
+    /// from the UI, MPRIS, lyrics and Discord until another plays.
+    dismissed: Mutex<Option<Dismissed>>,
+    /// The volume to keep (Hub::keep_volume).
+    volume: Mutex<Volume>,
     #[cfg(target_os = "linux")]
     mpris: crate::mpris::Mpris,
-    lyrics: Lyrics,
+    /// The Lyrics tab's lookups (commands::lyrics_panel opens and closes it).
+    pub lyrics: Lyrics,
     discord: Discord,
 }
 
 impl Hub {
-    fn new(engine: WebviewWindow, main: WebviewWindow, cache: PathBuf, discord_on: bool, api: Arc<Api>) -> Self {
+    fn new(engine: WebviewWindow, main: WebviewWindow, cache: PathBuf, discord_on: bool, volume: f64, api: Arc<Api>) -> Self {
         #[cfg(not(target_os = "linux"))]
         let _ = &cache;
         Self {
             #[cfg(target_os = "linux")]
             mpris: crate::mpris::Mpris::start(engine.clone(), main.clone(), cache.join("artwork")),
-            // Lyrics are shown in the UI's side panel (milestone 5).
-            lyrics: Lyrics::start(main.clone()),
+            // Lyrics go to the Now playing view's Lyrics tab ("lyrics" event).
+            lyrics: Lyrics::start(main.clone(), api.clone()),
             discord: Discord::start(),
             engine,
             main,
@@ -253,7 +350,65 @@ impl Hub {
             status: Mutex::new(EngineStatus { status: "loading".into(), signed_in: None }),
             seen: Mutex::new(Seen::default()),
             queue: Arc::new(Mutex::new(QueueState::default())),
+            dismissed: Mutex::new(None),
+            volume: Mutex::new(Volume::new(volume)),
         }
+    }
+
+    /// The volume chosen in the UI (player_command "volume").
+    pub fn set_volume(&self, volume: f64) {
+        if volume.is_finite() {
+            let mut v = self.volume.lock().unwrap();
+            v.chosen(volume.clamp(0.0, 1.0));
+            // Snapshots taken before the engine got it still show the old one.
+            v.quiet_until = Instant::now() + Volume::QUIET;
+        }
+    }
+
+    /// YouTube Music starts every song (and every app start) at 100%.
+    /// For the first seconds of each song the chosen volume is put back;
+    /// after that, a change made elsewhere (MPRIS, the engine window) is
+    /// taken as the new choice. The choice is saved to settings.json once it
+    /// has stayed the same for a moment.
+    fn keep_volume(&self, state: &PlayerState) {
+        if state.id.is_empty() || !state.volume.is_finite() {
+            return;
+        }
+        let (apply, save) = self.volume.lock().unwrap().check(&state.id, state.volume);
+        if let Some(volume) = apply {
+            debug!("Volume: putting back {:.0}% (the engine has {:.0}%)", volume * 100.0, state.volume * 100.0);
+            let _ = player::action(&self.engine, "volume", Some(volume));
+        }
+        if let Some(volume) = save {
+            if let Some(store) = self.main.app_handle().try_state::<settings::Store>() {
+                let settings = settings::Settings { volume, ..store.get() };
+                if let Err(e) = store.set(settings) {
+                    warn!("Couldn't save the volume: {e}");
+                }
+            }
+        }
+    }
+
+    /// The player bar's ✕: hide the current song until another plays.
+    pub fn dismiss(&self) {
+        info!("Player closed: hiding the current song until another plays");
+        *self.dismissed.lock().unwrap() = Some(Dismissed { id: None, at: Instant::now() });
+    }
+
+    /// Whether `state` is the dismissed song, still sitting in the engine.
+    /// Playing it again (after a moment, so the pause has landed) or any
+    /// other song ends the hiding.
+    fn hide_dismissed(&self, state: &PlayerState) -> bool {
+        let mut slot = self.dismissed.lock().unwrap();
+        let Some(d) = slot.as_mut() else { return false };
+        let id = d.id.get_or_insert_with(|| state.id.clone());
+        let settled = d.at.elapsed() > Duration::from_secs(2);
+        if state.id != *id || (settled && state.status == "Playing") {
+            debug!("Player: showing songs again ({})", if state.id != *id { "another song" } else { "playing again" });
+            *slot = None;
+            return false;
+        }
+        true
     }
 
     pub fn status(&self) -> EngineStatus {
@@ -325,7 +480,22 @@ impl Hub {
                 self.set_signed_in(state.signed_in, "engine page");
             }
             self.queue_changed(&state.queue_key);
+            self.keep_volume(&state);
             state.links.retain(|l| crate::music::valid_id(&l.browse_id));
+        }
+        if self.hide_dismissed(&state) {
+            // Nothing playing, as far as anything outside the engine knows.
+            // Settings that aren't about the song stay.
+            state = PlayerState {
+                volume: state.volume,
+                repeat: state.repeat,
+                shuffle: state.shuffle,
+                discord_enabled: state.discord_enabled,
+                signed_in: state.signed_in,
+                sign_in_known: state.sign_in_known,
+                queue_key: state.queue_key,
+                ..PlayerState::default()
+            };
         }
         state.signed_in = self.status.lock().unwrap().signed_in == Some(true);
         state.account = self.account(state.signed_in);
@@ -517,4 +687,30 @@ struct Seen {
 fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volume_is_put_back_when_a_song_starts() {
+        let mut v = Volume::new(0.3);
+        // A new song at YouTube Music's 100%: the saved 30% goes back.
+        assert_eq!(v.check("song-a", 1.0), (Some(0.3), None));
+        // Not again straight away while it lands.
+        assert_eq!(v.check("song-a", 1.0), (None, None));
+        // Already right: nothing to send.
+        assert_eq!(v.check("song-b", 0.3).0, None);
+    }
+
+    #[test]
+    fn a_slider_change_is_not_undone_by_an_old_snapshot() {
+        let mut v = Volume::new(0.3);
+        v.chosen(0.8);
+        v.quiet_until = Instant::now() + Volume::QUIET;
+        // The engine still shows the old value: left alone.
+        assert_eq!(v.check("song-a", 0.3).0, None);
+        assert_eq!(v.wanted, 0.8);
+    }
 }

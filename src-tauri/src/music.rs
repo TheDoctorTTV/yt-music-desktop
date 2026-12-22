@@ -7,6 +7,9 @@
 //!   continuation reply ─► More { shelves | items, continuation }
 //!   search reply ─► SearchResults { filters, top, shelves, continuation }
 //!   suggestions reply ─► Suggestions { queries, items }
+//!   next reply ─► WatchTabs { lyrics, comments } (the player page's tabs)
+//!   lyrics browse reply ─► YoutubeLyrics { text, credit }
+//!   comments reply ─► Comments { count, sorts, comments, continuation }
 //!
 //! Everything here is untrusted page data: image URLs are filtered through
 //! player::allowed_image_url, and IDs are checked before they're sent back.
@@ -112,6 +115,8 @@ pub struct Header {
     pub play: Option<Play>,
     /// Artists: start a radio.
     pub radio: Option<Play>,
+    /// Albums and playlists: play them shuffled (the Shuffle button).
+    pub shuffle: Option<Play>,
 }
 
 /// A filter chip above Home ("Relax", "Workout"…).
@@ -675,11 +680,20 @@ fn header(data: &Value, browse_id: &str) -> Option<Header> {
             .unwrap_or_default(),
         ..Header::default()
     };
-    // Album and playlist: the big Play button.
+    // Album and playlist: the big Play button, and "Shuffle play" from the
+    // header's ⋮ menu (found by its icon, so any language works).
     if let Some(buttons) = h.get("buttons").and_then(Value::as_array) {
         header.play = buttons
             .iter()
             .find_map(|b| b.pointer("/musicPlayButtonRenderer/playNavigationEndpoint"))
+            .and_then(play);
+        header.shuffle = buttons
+            .iter()
+            .filter_map(|b| b.pointer("/menuRenderer/items").and_then(Value::as_array))
+            .flatten()
+            .filter_map(|i| i.get("menuNavigationItemRenderer"))
+            .find(|i| str_at(i, "/icon/iconType") == Some("MUSIC_SHUFFLE"))
+            .and_then(|i| i.get("navigationEndpoint"))
             .and_then(play);
     }
     // Artist: Play (shuffle) and Radio, subscriber and listener counts.
@@ -705,6 +719,10 @@ fn header(data: &Value, browse_id: &str) -> Option<Header> {
 }
 
 // ------------------------------------------------------------------ pages
+
+/// A watchPlaylistEndpoint's params for "Shuffle play" (what YouTube
+/// Music's own menu item sends).
+const SHUFFLE_PARAMS: &str = "wAEB8gECKAE%3D";
 
 /// A browse reply as a page: Home, Explore, a category, an album, a playlist
 /// or an artist.
@@ -742,6 +760,18 @@ pub fn page(data: &Value, browse_id: &str) -> Page {
                 .find_map(|i| i.play.as_ref().and_then(|p| p.playlist_id.clone()))
                 .or_else(|| browse_id.strip_prefix("VL").map(String::from))
                 .map(|id| Play { video_id: None, playlist_id: Some(id), params: None })
+                .filter(Play::is_valid);
+        }
+    }
+    // No Shuffle play in the menu (your own playlists): YouTube Music's
+    // shuffle is the same playlist with these params.
+    if let Some(header) = page.header.as_mut() {
+        if header.shuffle.is_none() && matches!(header.kind.as_str(), "album" | "playlist") {
+            header.shuffle = header
+                .play
+                .as_ref()
+                .and_then(|p| p.playlist_id.clone())
+                .map(|id| Play { video_id: None, playlist_id: Some(id), params: Some(SHUFFLE_PARAMS.into()) })
                 .filter(Play::is_valid);
         }
     }
@@ -933,6 +963,188 @@ pub fn suggestions(data: &Value) -> Suggestions {
     out
 }
 
+// ------------------------------------------------------------------ player page tabs
+
+/// What the `next` reply for a song says about its player-page tabs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WatchTabs {
+    /// Browse ID of YouTube Music's own lyrics (MPLYt_…).
+    pub lyrics: Option<String>,
+    /// The token that loads the Comments tab (through `next`).
+    pub comments: Option<String>,
+}
+
+pub fn watch_tabs(data: &Value) -> WatchTabs {
+    let mut out = WatchTabs::default();
+    let tabs = data
+        .pointer("/contents/singleColumnMusicWatchNextResultsRenderer/tabbedRenderer/watchNextTabbedResultsRenderer/tabs")
+        .and_then(Value::as_array);
+    for tab in tabs.into_iter().flatten().filter_map(|t| t.get("tabRenderer")) {
+        let page_type = str_at(tab, "/endpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType");
+        if page_type == Some("MUSIC_PAGE_TYPE_TRACK_LYRICS") {
+            out.lyrics = str_at(tab, "/endpoint/browseEndpoint/browseId").filter(|id| valid_id(id)).map(String::from);
+        }
+        // The Comments tab has no endpoint of its own, only a token to load it.
+        if let Some(list) = tab.pointer("/content/sectionListRenderer") {
+            let target = list.get("targetId").and_then(Value::as_str).unwrap_or_default();
+            let is_comments = tab.get("title").map(text).is_some_and(|t| t.to_lowercase().contains("comment"))
+                || (page_type.is_none() && !target.is_empty());
+            if is_comments && out.comments.is_none() {
+                out.comments = next_continuation(list);
+            }
+        }
+    }
+    out
+}
+
+/// YouTube Music's own lyrics: plain text and its credit ("LyricFind").
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct YoutubeLyrics {
+    pub text: String,
+    pub credit: String,
+}
+
+pub fn youtube_lyrics(data: &Value) -> Option<YoutubeLyrics> {
+    let shelf = find_key(data, "musicDescriptionShelfRenderer")?;
+    // Not named `text`: that would hide the text() helper used below.
+    let lyrics = shelf.get("description").map(text)?.replace("\r\n", "\n").replace('\r', "\n");
+    let lyrics = lyrics.trim().to_string();
+    if lyrics.is_empty() {
+        return None;
+    }
+    let credit = shelf.get("footer").map(text).unwrap_or_default();
+    let credit = credit.trim_start_matches("Source:").trim().to_string();
+    Some(YoutubeLyrics { text: lyrics, credit })
+}
+
+// ------------------------------------------------------------------ comments
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentSort {
+    pub title: String,
+    pub token: String,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: String,
+    pub author: String,
+    pub avatar: String,
+    /// The author's channel, to open it.
+    pub channel: Option<Browse>,
+    pub text: String,
+    pub published: String,
+    pub likes: String,
+    pub reply_count: String,
+    /// Loads the replies (through `next`).
+    pub replies: Option<String>,
+    /// The video's own channel or an artist wrote it.
+    pub creator: bool,
+    pub verified: bool,
+    /// The creator liked it (the heart).
+    pub hearted: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comments {
+    /// "133,192 Comments"; only on the first page.
+    pub count: String,
+    /// Top and Newest; only on the first page.
+    pub sorts: Vec<CommentSort>,
+    pub comments: Vec<Comment>,
+    pub continuation: Option<String>,
+}
+
+fn token_of(v: &Value) -> Option<String> {
+    let c = v.get("continuationItemRenderer")?;
+    str_at(c, "/continuationEndpoint/continuationCommand/token")
+        .or_else(|| str_at(c, "/button/buttonRenderer/command/continuationCommand/token"))
+        .filter(|t| valid_id(t))
+        .map(String::from)
+}
+
+/// A comments reply (the first page, a sort, more comments or replies).
+/// Comments come in YouTube's "view model" format: each thread names keys,
+/// and the text, author and counts are entities in frameworkUpdates.
+pub fn comments(data: &Value) -> Comments {
+    let mut out = Comments::default();
+    let mut entities: std::collections::HashMap<&str, &Value> = std::collections::HashMap::new();
+    if let Some(list) = data.pointer("/frameworkUpdates/entityBatchUpdate/mutations").and_then(Value::as_array) {
+        for m in list {
+            if let (Some(key), Some(payload)) = (m.get("entityKey").and_then(Value::as_str), m.get("payload")) {
+                if let Some((_, inner)) = payload.as_object().and_then(|o| o.iter().next()) {
+                    entities.insert(key, inner);
+                }
+            }
+        }
+    }
+    let mut items = Vec::new();
+    for endpoint in data.get("onResponseReceivedEndpoints").and_then(Value::as_array).into_iter().flatten() {
+        for action in ["reloadContinuationItemsCommand", "appendContinuationItemsAction"] {
+            if let Some(list) = endpoint.pointer(&format!("/{action}/continuationItems")).and_then(Value::as_array) {
+                items.extend(list.iter());
+            }
+        }
+    }
+    for item in items {
+        if let Some(h) = item.get("commentsHeaderRenderer") {
+            out.count = h.get("countText").map(text).unwrap_or_default();
+            let subs = h.pointer("/sortMenu/sortFilterSubMenuRenderer/subMenuItems").and_then(Value::as_array);
+            out.sorts = subs
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    let token = str_at(s, "/serviceEndpoint/continuationCommand/token")
+                        .or_else(|| str_at(s, "/continuation/reloadContinuationData/continuation"))
+                        .filter(|t| valid_id(t))?;
+                    Some(CommentSort {
+                        title: s.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        token: token.to_string(),
+                        selected: s.get("selected").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                })
+                .collect();
+        } else if let Some(thread) = item.get("commentThreadRenderer") {
+            let Some(view) = thread.pointer("/commentViewModel/commentViewModel") else { continue };
+            let entity = |key: &str| view.get(key).and_then(Value::as_str).and_then(|k| entities.get(k)).copied();
+            let Some(c) = entity("commentKey") else { continue };
+            let author = c.get("author").unwrap_or(&Value::Null);
+            let toolbar = c.get("toolbar").unwrap_or(&Value::Null);
+            let comment = Comment {
+                id: str_at(c, "/properties/commentId").unwrap_or_default().to_string(),
+                author: str_at(author, "/displayName").unwrap_or_default().to_string(),
+                avatar: str_at(author, "/avatarThumbnailUrl")
+                    .and_then(player::allowed_image_url)
+                    .map(|u| u.to_string())
+                    .unwrap_or_default(),
+                channel: author.pointer("/channelCommand/innertubeCommand").and_then(browse),
+                text: str_at(c, "/properties/content/content").unwrap_or_default().to_string(),
+                published: str_at(c, "/properties/publishedTime").unwrap_or_default().to_string(),
+                likes: str_at(toolbar, "/likeCountNotliked").unwrap_or_default().trim().to_string(),
+                reply_count: str_at(toolbar, "/replyCount").unwrap_or_default().trim().to_string(),
+                replies: thread
+                    .pointer("/replies/commentRepliesRenderer/subThreads")
+                    .and_then(Value::as_array)
+                    .and_then(|list| list.iter().find_map(token_of)),
+                creator: author.get("isCreator").and_then(Value::as_bool).unwrap_or(false)
+                    || author.get("isArtist").and_then(Value::as_bool).unwrap_or(false),
+                verified: author.get("isVerified").and_then(Value::as_bool).unwrap_or(false),
+                hearted: entity("toolbarStateKey").and_then(|t| str_at(t, "/heartState")) == Some("TOOLBAR_HEART_STATE_HEARTED"),
+            };
+            if !comment.text.is_empty() || !comment.author.is_empty() {
+                out.comments.push(comment);
+            }
+        } else if let Some(token) = token_of(item) {
+            out.continuation = Some(token);
+        }
+    }
+    out
+}
+
 /// The Up next tab: the engine's queue as js/queue.js reads it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1076,6 +1288,70 @@ mod tests {
     }
 
     #[test]
+    fn watch_tabs_and_youtube_lyrics() {
+        let next = json!({ "contents": { "singleColumnMusicWatchNextResultsRenderer": { "tabbedRenderer": {
+            "watchNextTabbedResultsRenderer": { "tabs": [
+                { "tabRenderer": { "title": "Up next" } },
+                { "tabRenderer": { "title": "Lyrics", "endpoint": { "browseEndpoint": { "browseId": "MPLYt_FY0XZwCKdnl",
+                    "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_TRACK_LYRICS" } } } } } },
+                { "tabRenderer": { "title": "Comments", "content": { "sectionListRenderer": {
+                    "continuations": [{ "reloadContinuationData": { "continuation": "Eg0SC0ZHQmhR" } }],
+                    "targetId": "FGBhQbmPwH8" } } } }
+            ] } } } } });
+        let tabs = watch_tabs(&next);
+        assert_eq!(tabs.lyrics.as_deref(), Some("MPLYt_FY0XZwCKdnl"));
+        assert_eq!(tabs.comments.as_deref(), Some("Eg0SC0ZHQmhR"));
+
+        let lyrics = json!({ "contents": { "sectionListRenderer": { "contents": [{ "musicDescriptionShelfRenderer": {
+            "description": { "runs": [{ "text": "One more time\r\nOne more time\r\n" }] },
+            "footer": { "runs": [{ "text": "Source: LyricFind" }] } } }] } } });
+        let y = youtube_lyrics(&lyrics).unwrap();
+        assert_eq!(y.text, "One more time\nOne more time");
+        assert_eq!(y.credit, "LyricFind");
+    }
+
+    #[test]
+    fn comments_reply() {
+        let data = json!({
+            "onResponseReceivedEndpoints": [
+                { "reloadContinuationItemsCommand": { "continuationItems": [{ "commentsHeaderRenderer": {
+                    "countText": { "runs": [{ "text": "133,192" }, { "text": " Comments" }] },
+                    "sortMenu": { "sortFilterSubMenuRenderer": { "subMenuItems": [
+                        { "title": "Top", "selected": true, "serviceEndpoint": { "continuationCommand": { "token": "TOP" } } },
+                        { "title": "Newest", "selected": false, "serviceEndpoint": { "continuationCommand": { "token": "NEW" } } }
+                    ] } } } }] } },
+                { "reloadContinuationItemsCommand": { "continuationItems": [
+                    { "commentThreadRenderer": {
+                        "commentViewModel": { "commentViewModel": { "commentKey": "c1", "toolbarStateKey": "t1" } },
+                        "replies": { "commentRepliesRenderer": { "subThreads": [{ "continuationItemRenderer": {
+                            "continuationEndpoint": { "continuationCommand": { "token": "REPLIES" } } } }] } } } },
+                    { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "MORE" } } } }
+                ] } }
+            ],
+            "frameworkUpdates": { "entityBatchUpdate": { "mutations": [
+                { "entityKey": "c1", "payload": { "commentEntityPayload": {
+                    "properties": { "commentId": "Ugz", "content": { "content": "Great song" }, "publishedTime": "5 years ago" },
+                    "author": { "displayName": "@someone", "isCreator": false, "isVerified": true,
+                        "avatarThumbnailUrl": "https://yt3.ggpht.com/abc=s88" },
+                    "toolbar": { "likeCountNotliked": "7.3K", "replyCount": "43" } } } },
+                { "entityKey": "t1", "payload": { "engagementToolbarStateEntityPayload": { "heartState": "TOOLBAR_HEART_STATE_HEARTED" } } }
+            ] } }
+        });
+        let c = comments(&data);
+        assert_eq!(c.count, "133,192 Comments");
+        assert_eq!(c.sorts.len(), 2);
+        assert!(c.sorts[0].selected && c.sorts[1].token == "NEW");
+        assert_eq!(c.comments.len(), 1);
+        let first = &c.comments[0];
+        assert_eq!((first.text.as_str(), first.likes.as_str(), first.reply_count.as_str()), ("Great song", "7.3K", "43"));
+        assert!(first.hearted && first.verified && !first.creator);
+        assert_eq!(first.replies.as_deref(), Some("REPLIES"));
+        assert_eq!(first.avatar, "https://yt3.ggpht.com/abc=s88");
+        assert_eq!(c.continuation.as_deref(), Some("MORE"));
+    }
+
+    #[test]
     fn suggestions_reply() {
         let data = json!({ "contents": [{ "searchSuggestionsSectionRenderer": { "contents": [
             { "searchSuggestionRenderer": { "suggestion": { "runs": [{ "text": "daft p", "bold": true }, { "text": "unk" }] },
@@ -1101,6 +1377,29 @@ mod tests {
         assert_eq!(thumbnail(&t, 544), "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj");
         let bad = json!({ "thumbnails": [{ "url": "https://example.com/a.jpg", "width": 60 }] });
         assert_eq!(thumbnail(&bad, 544), "");
+    }
+
+    #[test]
+    fn playlist_shuffle_from_menu_or_playlist() {
+        let page_with = |buttons: Value| json!({ "contents": { "twoColumnBrowseResultsRenderer": { "tabs": [{
+            "tabRenderer": { "content": { "sectionListRenderer": { "contents": [{ "musicResponsiveHeaderRenderer": {
+                "title": { "runs": [{ "text": "My list" }] }, "buttons": buttons } }] } } } }] } } });
+        let menu = json!([
+            { "musicPlayButtonRenderer": { "playNavigationEndpoint": { "watchEndpoint": { "videoId": "abcdefghijk", "playlistId": "PLx" } } } },
+            { "menuRenderer": { "items": [
+                { "menuNavigationItemRenderer": { "icon": { "iconType": "MIX" },
+                    "navigationEndpoint": { "watchEndpoint": { "videoId": "abcdefghijk", "playlistId": "RDx" } } } },
+                { "menuNavigationItemRenderer": { "icon": { "iconType": "MUSIC_SHUFFLE" },
+                    "navigationEndpoint": { "watchPlaylistEndpoint": { "playlistId": "PLx", "params": "wAEB8gECKAE%3D" } } } }
+            ] } }
+        ]);
+        let shuffle = page(&page_with(menu), "VLPLx").header.unwrap().shuffle.unwrap();
+        assert_eq!((shuffle.video_id, shuffle.playlist_id.as_deref()), (None, Some("PLx")));
+        // No menu item: the same playlist with the shuffle params.
+        let plain = json!([{ "musicPlayButtonRenderer": { "playNavigationEndpoint": {
+            "watchEndpoint": { "videoId": "abcdefghijk", "playlistId": "PLy" } } } }]);
+        let shuffle = page(&page_with(plain), "VLPLy").header.unwrap().shuffle.unwrap();
+        assert_eq!((shuffle.playlist_id.as_deref(), shuffle.params.as_deref()), (Some("PLy"), Some(SHUFFLE_PARAMS)));
     }
 
     #[test]

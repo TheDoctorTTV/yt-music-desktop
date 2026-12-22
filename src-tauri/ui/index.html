@@ -23,6 +23,7 @@
         <div class="nav-ind" id="nav-ind"></div>
         <button class="nav-item active" data-page="home"><span class="ni-icon" data-icon="home"></span>Home</button>
         <button class="nav-item" data-page="explore"><span class="ni-icon" data-icon="compass"></span>Explore</button>
+        <button class="nav-item" data-page="history"><span class="ni-icon" data-icon="history"></span>History</button>
         <div class="nav-spacer"></div>
         <button class="nav-item" data-page="settings"><span class="ni-icon" data-icon="settings"></span>Settings</button>
         <button class="nav-item" data-page="about"><span class="ni-icon" data-icon="info"></span>About</button>
@@ -76,6 +77,15 @@
           <button class="btn outline small banner-btn" data-refresh="explore"><span data-icon="refresh"></span>Refresh</button>
         </div>
         <div class="feed" id="explore-feed"></div>
+      </section>
+
+      <!-- ------------------------------------------------ history (signed in) -->
+      <section class="page" id="page-history">
+        <div class="banner">
+          <h2>History</h2>
+          <button class="btn outline small banner-btn" data-refresh="history"><span data-icon="refresh"></span>Refresh</button>
+        </div>
+        <div class="feed" id="history-feed"></div>
       </section>
 
       <!-- ------------------------------------------------ album, playlist, artist, category, search results
@@ -210,6 +220,9 @@
       <button class="ctl small" id="btn-repeat" title="Repeat off" data-icon="repeat"></button>
       <button class="ctl small" id="btn-shuffle" title="Shuffle" data-icon="shuffle"></button>
       <button class="ctl small" id="btn-expand" title="Open the player" data-icon="chevron-up"></button>
+      <!-- Closes the player: empties the queue and stops, as YouTube Music's
+           own "dismiss queue" does. -->
+      <button class="ctl small" id="btn-dismiss" title="Close the player and clear the queue" data-icon="x"></button>
     </div>
   </footer>
 

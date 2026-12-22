@@ -1,36 +1,56 @@
-//! Lyrics lookups for js/lyrics.js. Runs as one async task: page updates and
-//! finished downloads arrive as messages, results go to the page with
-//! `window.__ytmdLyrics.receive(...)`.
+//! Lyrics for the Now playing view's Lyrics tab.
 //!
-//! Text comes from the chosen provider. Timestamps come separately from
-//! LRCLIB, SimpMusic or KuGou, and are used only when their lines match.
+//!   track changes / Lyrics tab opens
+//!     └─► one lookup, all at once:  LRCLIB ─┐
+//!                                   LastWave ┼─► choose ─► "lyrics" event ─► UI
+//!                    YouTube Music (fallback) ┘
+//!
+//! LRCLIB and LastWave give time-synced lyrics; YouTube Music's own lyrics
+//! (licensed, from LyricFind) are plain text. Every source is asked at the
+//! same time, then each synced candidate is scored: its length against the
+//! song's, whether its title and artist match, and how well its lines agree
+//! with the other sources (YouTube Music's text is the reference when it's
+//! there). The best synced one is shown; YouTube Music only when neither has
+//! the song. Comparing a few dozen lines is instant; the network is the wait.
+//!
+//! Only free sources that let other apps use them: SimpMusic answers "only
+//! available to SimpMusic clients", Genius, KuGou and Lyrics.ovh were
+//! dropped (Docs.md, Lyrics).
+//!
+//! Runs as one async task: player updates and finished lookups arrive as
+//! messages. Lookups run only while the Lyrics tab is open, and results are
+//! kept for the last few songs.
 
-use std::collections::HashMap;
-use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
-use base64::Engine as _;
 use regex::Regex;
-use reqwest::header::{ACCEPT, USER_AGENT};
+use reqwest::header::USER_AGENT;
 use reqwest::Url;
-use serde_json::{json, Map, Value};
+use serde::Serialize;
+use serde_json::{json, Value};
 use tauri::async_runtime::JoinHandle;
-use tauri::WebviewWindow;
+use tauri::{Emitter, WebviewWindow};
 use tokio::sync::mpsc;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::debug;
+use crate::api::Api;
 use crate::player::PlayerState;
+use crate::{debug, info, music};
 
-const PROVIDERS: [&str; 5] = ["lrclib", "simpmusic", "kugou", "lyricsovh", "genius"];
-const TIMING_PROVIDERS: [&str; 3] = ["lrclib", "simpmusic", "kugou"];
+/// LRCLIB and LastWave both ask apps to name themselves.
 const APP_UA: &str = concat!(
     "YouTube Music Desktop/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/thedoctorttv/yt-music-desktop)"
 );
-const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
-                          (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+/// Each source gets this long; a slow one is left out of the comparison.
+const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_BODY: usize = 1024 * 1024;
+const CACHED_SONGS: usize = 40;
+/// A candidate this much longer or shorter than the song is another version.
+const MAX_DURATION_GAP: f64 = 15.0;
 
 macro_rules! re {
     ($name:ident, $pattern:expr) => {
@@ -44,20 +64,43 @@ re!(JP_LABELS, r"(?i)【[^】]*(?:OST|BGM)[^】]*】|「[^」]*(?:主題歌|BGM)
 re!(SUBTITLED, r"\s*字幕付き\s*$");
 re!(CREDIT_SPLIT, r"\s+[-–—|]\s+");
 re!(NON_WORD, r"[^\p{L}\p{N}]+");
-re!(STAMP, r"^\[\d+:\d+(?:\.\d+)?\]");
-re!(ANY_STAMP, r"\[\d+:\d+(?:\.\d+)?\]");
+re!(LRC_STAMP, r"^\[(\d+):(\d+(?:\.\d+)?)\]");
 re!(WORD_STAMP, r"<\d+:\d+(?:\.\d+)?>");
+re!(LRC_TAG, r"^\[[a-zA-Z]+:.*\]$");
 re!(HEADING, r"^\[[^\]]+\]$");
-re!(VIDEO_ID, r"^[A-Za-z0-9_-]{11}$");
-re!(DIGITS, r"^\d+$");
-re!(ACCESS_KEY, r"^[A-Za-z0-9]{1,128}$");
-re!(GENIUS_CONTAINER, r#"(?i)<div\b[^>]*\bdata-lyrics-container\s*=\s*["']true["'][^>]*>"#);
-re!(DIV_TAG, r"(?i)<\s*/?\s*div\b[^>]*>");
-re!(HTML_SPACE, r"\s+");
-re!(HTML_BREAK, r"(?i)<br\s*/?>");
-re!(HTML_BLOCK, r"(?i)</?(?:div|p)\b[^>]*>");
-re!(HTML_TAG, r"<[^>]*>");
-re!(BLANK_LINES, r"\n{3,}");
+
+// ------------------------------------------------------------------ what the UI gets
+
+/// One line. `time` is in seconds; None for plain (unsynced) lyrics. An
+/// empty `text` is a pause (drawn as ♪ when synced, a gap when plain).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Line {
+    pub time: Option<f64>,
+    pub text: String,
+}
+
+/// The Lyrics tab's contents (the "lyrics" event and the `lyrics_panel` command).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsView {
+    pub video_id: String,
+    /// "idle" (nothing asked yet), "loading", "found" or "none".
+    pub status: String,
+    /// "LRCLIB", "LastWave Lyrics" or "YouTube Music".
+    pub provider: String,
+    /// The provider's site, linked from its name (LastWave asks for that credit).
+    pub provider_url: String,
+    /// Where the provider got them, if it says ("LyricFind").
+    pub credit: String,
+    pub synced: bool,
+    pub lines: Vec<Line>,
+}
+
+impl LyricsView {
+    fn status(video_id: &str, status: &str) -> Self {
+        Self { video_id: video_id.into(), status: status.into(), ..Self::default() }
+    }
+}
 
 // ------------------------------------------------------------------ text helpers
 
@@ -74,250 +117,512 @@ fn similar(actual: &str, wanted: &str) -> bool {
     if wanted.is_empty() || actual.is_empty() {
         return false;
     }
-    actual == wanted
-        || actual.starts_with(&format!("{wanted} "))
-        || wanted.starts_with(&format!("{actual} "))
+    actual == wanted || actual.starts_with(&format!("{wanted} ")) || wanted.starts_with(&format!("{actual} "))
 }
 
 fn title_similar(actual: &str, wanted: &str) -> bool {
     similar(actual, wanted) || (wanted.chars().count() >= 12 && actual.contains(wanted))
 }
 
-fn provider_name(provider: &str) -> &'static str {
-    match provider {
-        "lrclib" => "LRCLIB",
-        "simpmusic" => "SimpMusic",
-        "kugou" => "KuGou",
-        "genius" => "Genius",
-        _ => "Lyrics.ovh",
+/// The title to search for: upload labels, video suffixes and a repeated
+/// artist credit ("Artist - Song") removed.
+fn search_title(title: &str, artist: &str) -> String {
+    let cleaned = OST_TAIL.replace(title, "");
+    let cleaned = TITLE_SUFFIX.replace(&cleaned, "");
+    // Strip upload labels while keeping quoted Japanese song names.
+    let cleaned = JP_LABELS.replace_all(&cleaned, "");
+    let cleaned = SUBTITLED.replace(&cleaned, "");
+    let cleaned = cleaned.trim();
+    let parts: Vec<&str> = CREDIT_SPLIT.split(cleaned).collect();
+    let mut result = cleaned;
+    if parts.len() == 2 {
+        let credit = normalized(artist);
+        if similar(&normalized(parts[1]), &credit) {
+            result = parts[0];
+        } else if similar(&normalized(parts[0]), &credit) {
+            result = parts[1];
+        }
     }
+    let result = result.trim();
+    if result.is_empty() { title.trim().to_string() } else { result.to_string() }
 }
 
-fn static_provider(choice: &str) -> Option<&'static str> {
-    PROVIDERS.iter().copied().find(|p| *p == choice)
-}
-
-/// Normalized lyric lines without timestamps or [Section] headings.
-fn lyric_lines(value: &str, timed_only: bool) -> Vec<String> {
+/// LRC text ("[01:23.45]words") as timed lines, in time order. A line with
+/// several stamps appears once for each; word stamps and tags are dropped.
+fn parse_lrc(lrc: &str) -> Vec<Line> {
     let mut lines = Vec::new();
-    for line in value.split('\n') {
-        let mut line = line.trim().to_string();
-        let timed = STAMP.is_match(&line);
-        if timed_only && !timed {
+    for raw in lrc.lines() {
+        let mut rest = raw.trim();
+        if LRC_TAG.is_match(rest) {
             continue;
         }
-        while STAMP.is_match(&line) {
-            line = STAMP.replace(&line, "").into_owned();
+        let mut times = Vec::new();
+        while let Some(c) = LRC_STAMP.captures(rest) {
+            let minutes: f64 = c[1].parse().unwrap_or(0.0);
+            let seconds: f64 = c[2].parse().unwrap_or(0.0);
+            times.push(minutes * 60.0 + seconds);
+            rest = rest[c[0].len()..].trim_start();
         }
-        line = WORD_STAMP.replace_all(&line, "").into_owned();
-        if HEADING.is_match(&line) {
+        let text = WORD_STAMP.replace_all(rest, "").trim().to_string();
+        for time in times {
+            lines.push(Line { time: Some(time), text: text.clone() });
+        }
+    }
+    lines.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    lines
+}
+
+/// Plain lyrics as lines; one empty line between verses, none at the ends.
+fn parse_plain(text: &str) -> Vec<Line> {
+    let mut lines: Vec<Line> = Vec::new();
+    for raw in text.lines() {
+        let text = raw.trim().to_string();
+        if text.is_empty() && lines.last().is_none_or(|l| l.text.is_empty()) {
             continue;
         }
-        let clean = normalized(&line);
-        if !clean.is_empty() {
-            lines.push(clean);
-        }
+        lines.push(Line { time: None, text });
+    }
+    while lines.last().is_some_and(|l| l.text.is_empty()) {
+        lines.pop();
     }
     lines
 }
 
-/// Plain text of an HTML fragment: <br> and block tags become line breaks.
-fn html_to_text(html: &str) -> String {
-    let text = HTML_SPACE.replace_all(html, " ");
-    let text = HTML_BREAK.replace_all(&text, "\n");
-    let text = HTML_BLOCK.replace_all(&text, "\n");
-    let text = HTML_TAG.replace_all(&text, "");
-    let text = html_escape::decode_html_entities(&text);
-    let text = text.lines().map(str::trim).collect::<Vec<_>>().join("\n");
-    BLANK_LINES.replace_all(text.trim(), "\n\n").into_owned()
+/// Drops a credit line some sources put first ("Song (Radio Edit) - Artist").
+fn drop_credit_lines(lines: &mut Vec<Line>, title: &str, artist: &str) {
+    let (title, artist) = (normalized(title), normalized(artist));
+    if title.is_empty() || artist.is_empty() {
+        return;
+    }
+    let is_credit = |l: &Line| {
+        let n = normalized(&l.text);
+        n.contains(&title) && n.contains(&artist)
+    };
+    let keep_from = lines.iter().take(3).position(|l| !l.text.is_empty() && !is_credit(l)).unwrap_or(0);
+    if lines.iter().take(keep_from).any(is_credit) {
+        lines.drain(..keep_from);
+    }
 }
 
-// ------------------------------------------------------------------ results
-
-/// What one provider returned. Empty means "checked, nothing found".
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Found {
-    source: String,
-    plain: String,
-    synced: String,
+/// Normalized words of each line, for comparing sources; headings
+/// ("[Chorus]") and pauses left out.
+fn comparable(lines: &[Line]) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| !HEADING.is_match(l.text.trim()))
+        .map(|l| normalized(&l.text))
+        .filter(|l| !l.is_empty())
+        .collect()
 }
 
-impl Found {
-    fn new(source: &str, plain: &str, synced: &str) -> Self {
-        Self {
-            source: source.into(),
-            plain: plain.into(),
-            synced: synced.into(),
+/// How alike two lyrics are, 0 to 1: lines in common, in order (longest
+/// common subsequence), against the lines of both.
+fn agreement(a: &[String], b: &[String]) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let mut previous = vec![0usize; b.len() + 1];
+    let mut row = vec![0usize; b.len() + 1];
+    for line in a {
+        for j in 1..=b.len() {
+            row[j] = if *line == b[j - 1] { previous[j - 1] + 1 } else { previous[j].max(row[j - 1]) };
         }
+        std::mem::swap(&mut previous, &mut row);
+        row.fill(0);
     }
+    (2 * previous[b.len()]) as f64 / (a.len() + b.len()) as f64
+}
 
-    fn has_text(&self) -> bool {
-        !self.plain.is_empty() || !self.synced.is_empty()
-    }
+// ------------------------------------------------------------------ sources
 
-    fn to_json(&self) -> Map<String, Value> {
-        let mut map = Map::new();
-        map.insert("source".into(), json!(self.source));
-        map.insert("plain".into(), json!(self.plain));
-        map.insert("synced".into(), json!(self.synced));
-        map
+#[derive(Debug, Clone, Default)]
+struct Track {
+    id: String,
+    title: String,
+    artist: String,
+    /// Seconds; 0 if not known yet.
+    duration: f64,
+}
+
+/// What one source found.
+#[derive(Debug, Clone, Default)]
+struct Candidate {
+    provider: &'static str,
+    title: String,
+    artist: String,
+    /// Seconds; 0 if the source doesn't say.
+    duration: f64,
+    synced: bool,
+    word_synced: bool,
+    credit: String,
+    lines: Vec<Line>,
+}
+
+fn provider_name(provider: &str) -> &'static str {
+    match provider {
+        "lrclib" => "LRCLIB",
+        "lastwave" => "LastWave Lyrics",
+        _ => "YouTube Music",
     }
+}
+
+fn provider_url(provider: &str) -> &'static str {
+    match provider {
+        "lrclib" => "https://lrclib.net",
+        "lastwave" => "https://clashgram.org",
+        _ => "",
+    }
+}
+
+/// GET a JSON answer. None for "not found" and for failures (logged).
+async fn get_json(http: &reqwest::Client, provider: &str, url: Url) -> Option<Value> {
+    let response = match http.get(url).header(USER_AGENT, APP_UA).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            debug!("Lyrics: {provider} unreachable: {e}");
+            return None;
+        }
+    };
+    let status = response.status();
+    if status.as_u16() == 404 {
+        debug!("Lyrics: {provider} has no match");
+        return None;
+    }
+    if !status.is_success() {
+        debug!("Lyrics: {provider} answered HTTP {status}");
+        return None;
+    }
+    let bytes = response.bytes().await.ok()?;
+    if bytes.len() > MAX_BODY {
+        debug!("Lyrics: {provider} answer too large ({} bytes)", bytes.len());
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
 }
 
 fn str_of<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-// ------------------------------------------------------------------ network
-
-struct Response {
-    status: u16,
-    ok: bool,
-    body: Vec<u8>,
-    too_large: bool,
-    error: String,
+/// An LRCLIB record as a candidate (synced if it has timestamps).
+fn lrclib_record(item: &Value) -> Option<Candidate> {
+    if item.get("instrumental").and_then(Value::as_bool).unwrap_or(false) {
+        return None;
+    }
+    let synced = parse_lrc(str_of(item, "syncedLyrics"));
+    let (lines, is_synced) = if synced.len() >= 3 { (synced, true) } else { (parse_plain(str_of(item, "plainLyrics")), false) };
+    if lines.is_empty() {
+        return None;
+    }
+    Some(Candidate {
+        provider: "lrclib",
+        title: str_of(item, "trackName").to_string(),
+        artist: str_of(item, "artistName").to_string(),
+        duration: item.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
+        synced: is_synced,
+        word_synced: item.get("hasWordSync").and_then(Value::as_bool).unwrap_or(false) && is_synced,
+        credit: String::new(),
+        lines,
+    })
 }
+
+/// LRCLIB: the exact match first (/api/get, by title, artist and length),
+/// then a search when there's no exact one.
+async fn lrclib(http: &reqwest::Client, track: &Track) -> Option<Candidate> {
+    if !track.artist.is_empty() {
+        let mut url = Url::parse("https://lrclib.net/api/get").unwrap();
+        {
+            let mut q = url.query_pairs_mut();
+            q.append_pair("track_name", &track.title).append_pair("artist_name", &track.artist);
+            if track.duration > 0.0 {
+                q.append_pair("duration", &(track.duration.round() as i64).to_string());
+            }
+        }
+        if let Some(found) = get_json(http, "LRCLIB", url).await.as_ref().and_then(lrclib_record) {
+            return Some(found);
+        }
+    }
+    let mut url = Url::parse("https://lrclib.net/api/search").unwrap();
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("track_name", &track.title);
+        if !track.artist.is_empty() {
+            q.append_pair("artist_name", &track.artist);
+        }
+    }
+    let list = get_json(http, "LRCLIB search", url).await?;
+    let wanted_title = normalized(&track.title);
+    let wanted_artist = normalized(&track.artist);
+    list.as_array()?
+        .iter()
+        .filter(|item| {
+            title_similar(&normalized(str_of(item, "trackName")), &wanted_title)
+                && (wanted_artist.is_empty() || similar(&normalized(str_of(item, "artistName")), &wanted_artist))
+        })
+        .filter_map(lrclib_record)
+        // Closest in length first, synced before plain.
+        .min_by(|a, b| {
+            let gap = |c: &Candidate| if track.duration > 0.0 && c.duration > 0.0 { (c.duration - track.duration).abs() } else { 30.0 };
+            (!a.synced, gap(a)).partial_cmp(&(!b.synced, gap(b))).unwrap_or(std::cmp::Ordering::Equal)
+        })
+}
+
+/// LastWave Lyrics (clashgram.org): by title, artist and length.
+async fn lastwave(http: &reqwest::Client, track: &Track) -> Option<Candidate> {
+    if track.artist.is_empty() {
+        return None;
+    }
+    let mut url = Url::parse("https://clashgram.org/v1/lyrics").unwrap();
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("title", &track.title).append_pair("artist", &track.artist);
+        if track.duration > 0.0 {
+            q.append_pair("duration", &(track.duration.round() as i64).to_string());
+        }
+    }
+    lastwave_record(&get_json(http, "LastWave", url).await?)
+}
+
+fn lastwave_record(doc: &Value) -> Option<Candidate> {
+    let sync = str_of(doc, "syncType");
+    let synced = sync == "line" || sync == "word";
+    let lines: Vec<Line> = doc
+        .get("lines")?
+        .as_array()?
+        .iter()
+        // Background vocals are drawn by apps that do karaoke; one line each here.
+        .filter(|l| !l.get("isBg").and_then(Value::as_bool).unwrap_or(false))
+        .map(|l| Line {
+            time: synced.then(|| l.get("start").and_then(Value::as_f64).unwrap_or(0.0) / 1000.0),
+            text: str_of(l, "text").trim().to_string(),
+        })
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(Candidate {
+        provider: "lastwave",
+        title: str_of(doc, "title").to_string(),
+        artist: str_of(doc, "artist").to_string(),
+        duration: doc.get("durationMs").and_then(Value::as_f64).unwrap_or(0.0) / 1000.0,
+        synced,
+        word_synced: sync == "word",
+        credit: String::new(),
+        lines,
+    })
+}
+
+/// YouTube Music's own lyrics: the song's Lyrics tab, through the API.
+async fn youtube(api: &Api, track: &Track) -> Option<Candidate> {
+    let next = api.call("next", json!({ "videoId": track.id })).await.map_err(|e| debug!("Lyrics: YouTube Music next: {e}")).ok()?;
+    let Some(id) = music::watch_tabs(&next).lyrics else {
+        debug!("Lyrics: YouTube Music has no Lyrics tab for {}", track.id);
+        return None;
+    };
+    let page = api.call("browse", json!({ "browseId": id })).await.map_err(|e| debug!("Lyrics: YouTube Music browse: {e}")).ok()?;
+    let found = music::youtube_lyrics(&page)?;
+    Some(Candidate {
+        provider: "youtube",
+        lines: parse_plain(&found.text),
+        credit: found.credit,
+        ..Candidate::default()
+    })
+}
+
+// ------------------------------------------------------------------ choosing
+
+/// A synced source's score, or None if it's the wrong song or version.
+fn score(track: &Track, c: &Candidate, others: &[&Candidate]) -> Option<f64> {
+    if c.lines.iter().filter(|l| !l.text.is_empty()).count() < 3 {
+        return None;
+    }
+    let mut points = 0.0;
+    if track.duration > 0.0 && c.duration > 0.0 {
+        let gap = (c.duration - track.duration).abs();
+        if gap > MAX_DURATION_GAP {
+            return None;
+        }
+        points += (3.0 - gap / 5.0).max(0.0);
+    }
+    // Timestamps past the end of the song belong to a longer version.
+    if track.duration > 0.0 {
+        if let Some(last) = c.lines.iter().filter_map(|l| l.time).reduce(f64::max) {
+            if last > track.duration + 5.0 {
+                return None;
+            }
+        }
+    }
+    if c.synced {
+        points += 4.0;
+    }
+    if c.word_synced {
+        points += 0.5;
+    }
+    if !c.title.is_empty() && normalized(&c.title) == normalized(&track.title) {
+        points += 2.0;
+    }
+    if !c.artist.is_empty() && similar(&normalized(&c.artist), &normalized(&track.artist)) {
+        points += 1.0;
+    }
+    // Agreement with the other sources: up to 6 points.
+    let mine = comparable(&c.lines);
+    let scores: Vec<f64> = others.iter().map(|o| agreement(&mine, &comparable(&o.lines))).collect();
+    if !scores.is_empty() {
+        let best = scores.iter().copied().fold(0.0, f64::max);
+        // Nothing like any other source: most likely another song.
+        if best < 0.2 {
+            return None;
+        }
+        points += 6.0 * scores.iter().sum::<f64>() / scores.len() as f64;
+    }
+    Some(points)
+}
+
+/// The best of what the sources found: the highest-scoring of LRCLIB and
+/// LastWave, else YouTube Music's own, else nothing.
+fn choose(track: &Track, found: Vec<Candidate>) -> LyricsView {
+    let mut found = found;
+    for c in &mut found {
+        drop_credit_lines(&mut c.lines, &track.title, &track.artist);
+    }
+    let mut best: Option<(f64, &Candidate)> = None;
+    for c in found.iter().filter(|c| c.provider != "youtube") {
+        let others: Vec<&Candidate> = found.iter().filter(|o| o.provider != c.provider).collect();
+        let result = score(track, c, &others);
+        debug!(
+            "Lyrics: {} {} lines, synced {}, word {}, length {:.0}s (song {:.0}s), score {}",
+            provider_name(c.provider),
+            c.lines.len(),
+            c.synced,
+            c.word_synced,
+            c.duration,
+            track.duration,
+            result.map_or("rejected".into(), |s| format!("{s:.2}"))
+        );
+        if let Some(points) = result {
+            if best.is_none_or(|(b, _)| points > b) {
+                best = Some((points, c));
+            }
+        }
+    }
+    let chosen = best.map(|(_, c)| c).or_else(|| found.iter().find(|c| c.provider == "youtube" && !c.lines.is_empty()));
+    match chosen {
+        Some(c) => LyricsView {
+            video_id: track.id.clone(),
+            status: "found".into(),
+            provider: provider_name(c.provider).into(),
+            provider_url: provider_url(c.provider).into(),
+            credit: c.credit.clone(),
+            synced: c.synced,
+            lines: c.lines.clone(),
+        },
+        None => LyricsView::status(&track.id, "none"),
+    }
+}
+
+/// A source that takes longer than TIMEOUT counts as "nothing found".
+async fn within(source: impl std::future::Future<Output = Option<Candidate>>) -> Option<Candidate> {
+    tokio::time::timeout(TIMEOUT, source).await.ok().flatten()
+}
+
+/// Asks every source at once and picks the best.
+async fn lookup(http: reqwest::Client, api: Arc<Api>, track: Track) -> LyricsView {
+    let started = std::time::Instant::now();
+    let (a, b, c) = tokio::join!(
+        within(lrclib(&http, &track)),
+        within(lastwave(&http, &track)),
+        within(youtube(&api, &track)),
+    );
+    let found: Vec<Candidate> = [a, b, c].into_iter().flatten().collect();
+    let view = choose(&track, found);
+    info!(
+        "Lyrics for {}: {} in {} ms",
+        track.id,
+        if view.status == "found" { format!("{} ({} lines, synced {})", view.provider, view.lines.len(), view.synced) } else { "none found".into() },
+        started.elapsed().as_millis()
+    );
+    view
+}
+
+// ------------------------------------------------------------------ the task
 
 enum Msg {
     Update(PlayerState),
+    Open(bool),
     Reset,
-    Fetched {
-        provider: &'static str,
-        stage: u8,
-        token: u64,
-        response: Response,
-    },
+    Done { generation: u64, view: LyricsView },
 }
-
-async fn attempt(http: &reqwest::Client, provider: &str, stage: u8, url: &Url) -> Response {
-    let genius = provider == "genius";
-    let mut request = http
-        .get(url.clone())
-        .header(USER_AGENT, if genius { BROWSER_UA } else { APP_UA });
-    if genius {
-        request = request.header(ACCEPT, if stage == 1 { "text/html" } else { "application/json" });
-    }
-    let limit = if genius && stage == 1 { 4 * 1024 * 1024 } else { 512 * 1024 };
-    let mut response = match request.send().await {
-        Ok(r) => r,
-        Err(e) => {
-            return Response { status: 0, ok: false, body: Vec::new(), too_large: false, error: e.to_string() }
-        }
-    };
-    let status = response.status().as_u16();
-    let mut body = Vec::new();
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) => {
-                body.extend_from_slice(&chunk);
-                if body.len() > limit {
-                    return Response { status, ok: false, body: Vec::new(), too_large: true, error: "response too large".into() };
-                }
-            }
-            Ok(None) => break,
-            Err(e) => return Response { status, ok: false, body, too_large: false, error: e.to_string() },
-        }
-    }
-    Response { status, ok: status == 200, body, too_large: false, error: String::new() }
-}
-
-/// One download, retried once after a temporary failure.
-async fn download(http: reqwest::Client, provider: &'static str, stage: u8, url: Url) -> Response {
-    let mut tries = 0;
-    loop {
-        let response = attempt(&http, provider, stage, &url).await;
-        if response.ok {
-            debug!("Lyrics: {provider} stage {stage} HTTP {} bytes {}", response.status, response.body.len());
-        } else {
-            debug!("Lyrics: {provider} stage {stage} HTTP {} error {}", response.status, response.error);
-            if provider == "genius" && stage != 1 {
-                let text = String::from_utf8_lossy(&response.body);
-                let text: String = text.chars().take(300).collect();
-                debug!("Lyrics: Genius search error body: {}", text.split_whitespace().collect::<Vec<_>>().join(" "));
-            }
-        }
-        let temporary = response.status == 0 || response.status >= 500;
-        if !response.ok && temporary && tries == 0 && !response.too_large {
-            debug!("Lyrics: {provider} retrying once after temporary failure");
-            tries += 1;
-            tokio::time::sleep(Duration::from_millis(1500)).await;
-            continue;
-        }
-        return response;
-    }
-}
-
-// ------------------------------------------------------------------ actor
 
 pub struct Lyrics {
     tx: mpsc::UnboundedSender<Msg>,
+    current: Arc<Mutex<LyricsView>>,
 }
 
 impl Lyrics {
-    pub fn start(window: WebviewWindow) -> Self {
+    pub fn start(window: WebviewWindow, api: Arc<Api>) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let state = State::new(window, tx.clone());
+        let current = Arc::new(Mutex::new(LyricsView::status("", "idle")));
+        let state = State::new(Some(window), api, tx.clone(), current.clone());
         tauri::async_runtime::spawn(state.run(rx));
-        Self { tx }
+        Self { tx, current }
     }
 
     pub fn update(&self, state: PlayerState) {
         let _ = self.tx.send(Msg::Update(state));
     }
 
+    /// The Lyrics tab opened or closed: lookups run only while it's open.
+    pub fn set_open(&self, open: bool) {
+        let _ = self.tx.send(Msg::Open(open));
+    }
+
     pub fn reset(&self) {
         let _ = self.tx.send(Msg::Reset);
+    }
+
+    /// What the Lyrics tab shows now.
+    pub fn current(&self) -> LyricsView {
+        self.current.lock().unwrap().clone()
     }
 }
 
 struct State {
     window: Option<WebviewWindow>,
+    api: Arc<Api>,
     http: reqwest::Client,
     tx: mpsc::UnboundedSender<Msg>,
-    inflight: Option<(&'static str, u8, JoinHandle<()>)>,
-    cache: HashMap<&'static str, Found>,
-    provider_errors: HashMap<&'static str, String>,
-    failed_until: HashMap<&'static str, Instant>,
-    id: String,
-    title: String,
-    artist: String,
-    choice: String,
-    duration: f64,
+    current: Arc<Mutex<LyricsView>>,
+    cache: HashMap<String, LyricsView>,
+    order: VecDeque<String>,
+    track: Option<Track>,
+    /// A lookup ran (or is running) for the current track.
+    started: bool,
     open: bool,
     generation: u64,
-    /// Results sent to the page, kept for tests (no window there).
-    #[cfg(test)]
-    shown: Vec<Value>,
+    inflight: Option<JoinHandle<()>>,
 }
 
 impl State {
-    fn new(window: WebviewWindow, tx: mpsc::UnboundedSender<Msg>) -> Self {
-        Self::with_window(Some(window), tx)
-    }
-
-    fn with_window(window: Option<WebviewWindow>, tx: mpsc::UnboundedSender<Msg>) -> Self {
+    fn new(window: Option<WebviewWindow>, api: Arc<Api>, tx: mpsc::UnboundedSender<Msg>, current: Arc<Mutex<LyricsView>>) -> Self {
         let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(9))
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .gzip(true)
             .build()
             .unwrap_or_default();
         Self {
             window,
+            api,
             http,
             tx,
-            inflight: None,
+            current,
             cache: HashMap::new(),
-            provider_errors: HashMap::new(),
-            failed_until: HashMap::new(),
-            id: String::new(),
-            title: String::new(),
-            artist: String::new(),
-            choice: "auto".into(),
-            duration: 0.0,
+            order: VecDeque::new(),
+            track: None,
+            started: false,
             open: false,
             generation: 0,
-            #[cfg(test)]
-            shown: Vec::new(),
+            inflight: None,
         }
     }
 
@@ -325,647 +630,217 @@ impl State {
         while let Some(msg) = rx.recv().await {
             match msg {
                 Msg::Update(state) => self.update(state),
+                Msg::Open(open) => {
+                    self.open = open;
+                    debug!("Lyrics: tab open {open}");
+                    self.maybe_start();
+                }
                 Msg::Reset => self.reset(),
-                Msg::Fetched { provider, stage, token, response } => {
-                    self.on_fetched(provider, stage, token, response)
+                Msg::Done { generation, view } => {
+                    if generation == self.generation {
+                        self.inflight = None;
+                        self.remember(view.clone());
+                        self.show(view);
+                    }
                 }
             }
         }
     }
 
-    fn show(&mut self, value: Value) {
+    fn show(&self, view: LyricsView) {
+        *self.current.lock().unwrap() = view.clone();
         if let Some(window) = &self.window {
-            let _ = window.eval(format!("window.__ytmdLyrics?.receive({value});"));
+            let _ = window.emit_to("main", "lyrics", view);
         }
-        #[cfg(test)]
-        self.shown.push(value);
+    }
+
+    fn remember(&mut self, view: LyricsView) {
+        if view.video_id.is_empty() {
+            return;
+        }
+        if self.cache.insert(view.video_id.clone(), view.clone()).is_none() {
+            self.order.push_back(view.video_id);
+            while self.order.len() > CACHED_SONGS {
+                if let Some(old) = self.order.pop_front() {
+                    self.cache.remove(&old);
+                }
+            }
+        }
     }
 
     fn cancel(&mut self) {
         self.generation += 1;
-        if let Some((_, _, handle)) = self.inflight.take() {
+        if let Some(handle) = self.inflight.take() {
             handle.abort();
         }
     }
 
-    fn clear_results(&mut self) {
-        self.cancel();
-        self.cache.clear();
-        self.provider_errors.clear();
-        self.failed_until.clear();
-    }
-
     fn reset(&mut self) {
-        self.clear_results();
-        self.id.clear();
-        self.title.clear();
-        self.artist.clear();
-        self.open = false;
-    }
-
-    /// Title with upload labels, video suffixes and a repeated artist credit removed.
-    fn search_title(&self) -> String {
-        let cleaned = OST_TAIL.replace(&self.title, "");
-        let cleaned = TITLE_SUFFIX.replace(&cleaned, "");
-        // Strip upload labels while keeping quoted Japanese song names.
-        let cleaned = JP_LABELS.replace_all(&cleaned, "");
-        let cleaned = SUBTITLED.replace(&cleaned, "");
-        let cleaned = cleaned.trim();
-        let parts: Vec<&str> = CREDIT_SPLIT.split(cleaned).collect();
-        let mut result = cleaned;
-        if parts.len() == 2 {
-            let credit = normalized(&self.artist);
-            if similar(&normalized(parts[1]), &credit) {
-                result = parts[0];
-            } else if similar(&normalized(parts[0]), &credit) {
-                result = parts[1];
-            }
-        }
-        let result = result.trim();
-        if result.is_empty() {
-            self.title.trim().to_string()
-        } else {
-            result.to_string()
-        }
+        self.cancel();
+        self.track = None;
+        self.started = false;
+        self.show(LyricsView::status("", "idle"));
     }
 
     fn update(&mut self, state: PlayerState) {
-        let next_title = state.lyrics_title.trim().to_string();
-        let next_artist = state.lyrics_artist.trim().to_string();
-        let mut next_choice = state.lyrics_source;
-        if static_provider(&next_choice).is_none() && next_choice != "youtube" {
-            next_choice = "auto".into();
-        }
-        // YouTube Music can briefly clear the player ID near the end of a
-        // track. Keep the current lyrics until another ID arrives or the page resets.
-        if state.id.is_empty() && !self.id.is_empty() {
+        // YouTube Music can briefly clear the ID near the end of a song:
+        // keep the lyrics until another ID arrives.
+        if state.id.is_empty() {
             return;
         }
-        let id_changed = state.id != self.id;
-        let track_changed = id_changed
-            || (!next_title.is_empty() && next_title != self.title)
-            || (!next_artist.is_empty() && next_artist != self.artist);
-        let preference_changed = next_choice != self.choice;
-        let opened = state.lyrics_open && !self.open;
-        if track_changed {
-            self.clear_results();
-            self.id = state.id;
-            if id_changed {
-                self.title.clear();
-                self.artist.clear();
-                self.duration = 0.0;
-            }
-            if !next_title.is_empty() {
-                self.title = next_title;
-            }
-            if !next_artist.is_empty() {
-                self.artist = next_artist;
-            }
-            if !self.id.is_empty() {
-                debug!(
-                    "Lyrics: track {} title: {} artist: {} search: {}",
-                    self.id,
-                    self.title,
-                    self.artist,
-                    self.search_title()
-                );
-            }
-        }
-        // Duration can briefly become zero as playback ends. It helps
-        // matching but must not invalidate lyrics for the same video.
-        if state.duration > 0.0 {
-            self.duration = state.duration;
-        }
-        self.choice = next_choice;
-        self.open = state.lyrics_open;
-        if preference_changed || opened {
-            debug!("Lyrics: source {} panel open: {}", self.choice, self.open);
-            // A failed service is not a permanent no-match: allow a fresh try
-            // on reopening the panel or reselecting after the cooldown.
-            let now = Instant::now();
-            let cache = &mut self.cache;
-            let errors = &mut self.provider_errors;
-            self.failed_until.retain(|provider, until| {
-                if *until <= now {
-                    cache.remove(provider);
-                    errors.remove(provider);
-                    false
-                } else {
-                    true
-                }
-            });
-        }
-        if self.open && (track_changed || preference_changed || opened) {
-            self.resolve();
-        }
-    }
-
-    fn resolve(&mut self) {
-        let auto = self.choice == "auto";
-        if self.choice == "youtube" {
-            self.show(json!({ "source": "youtube" }));
-            return;
-        }
-        if self.id.is_empty() || self.title.is_empty() {
-            let message = if auto {
-                json!({ "source": "youtube" })
-            } else {
-                json!({ "source": self.choice, "message": "Track details are unavailable." })
-            };
-            self.show(message);
-            return;
-        }
-        let order: Vec<&'static str> = if auto {
-            PROVIDERS.to_vec()
-        } else {
-            static_provider(&self.choice).into_iter().collect()
-        };
-        let mut text: Option<Found> = None;
-        for provider in order {
-            match self.cache.get(provider).cloned() {
-                None => {
-                    let message = if auto {
-                        json!({ "source": "youtube", "checking": provider_name(provider) })
-                    } else {
-                        json!({ "source": provider, "message": "Finding lyrics…" })
-                    };
-                    self.show(message);
-                    self.request(provider, 0);
-                    return;
-                }
-                Some(found) if found.has_text() => {
-                    text = Some(found);
-                    break;
-                }
-                Some(_) => {}
-            }
-        }
-        let Some(text) = text else {
-            let message = if auto {
-                json!({ "source": "youtube" })
-            } else {
-                let error = static_provider(&self.choice)
-                    .and_then(|p| self.provider_errors.get(p).cloned())
-                    .unwrap_or_else(|| "Lyrics were not found.".into());
-                json!({ "source": self.choice, "message": error })
-            };
-            self.show(message);
-            return;
-        };
-        // The text provider's own timestamps first, then the others.
-        let mut timing_order: Vec<&'static str> =
-            TIMING_PROVIDERS.iter().copied().filter(|p| *p == text.source).collect();
-        timing_order.extend(TIMING_PROVIDERS.iter().copied().filter(|p| *p != text.source));
-        let mut result = text.to_json();
-        for provider in timing_order {
-            let Some(candidate) = self.cache.get(provider).cloned() else {
-                let mut loading = result.clone();
-                loading.insert("timingChecking".into(), json!(provider_name(provider)));
-                self.show(Value::Object(loading));
-                self.request(provider, 0);
-                return;
-            };
-            if candidate.synced.is_empty() || !self.timing_compatible(&text, &candidate) {
-                continue;
-            }
-            result.insert("timing".into(), json!(candidate.synced));
-            result.insert("timingSource".into(), json!(provider));
-            debug!("Lyrics: text from {} timing from {provider}", text.source);
-            self.show(Value::Object(result));
-            return;
-        }
-        result.insert("timingMessage".into(), json!("No matching timestamps"));
-        debug!("Lyrics: no matching timestamps for {}", text.source);
-        self.show(Value::Object(result));
-    }
-
-    /// Whether `timing`'s timed lines are the same song as `text`: at least
-    /// 60% of both sides' lines match in order (longest common subsequence).
-    fn timing_compatible(&self, text: &Found, timing: &Found) -> bool {
-        let words = if text.plain.is_empty() { &text.synced } else { &text.plain };
-        let a = lyric_lines(words, false);
-        let b = lyric_lines(&timing.synced, true);
-        if a.is_empty() || b.is_empty() {
-            return false;
-        }
-        let mut previous = vec![0usize; b.len() + 1];
-        let mut row = vec![0usize; b.len() + 1];
-        for line in &a {
-            for j in 1..=b.len() {
-                row[j] = if *line == b[j - 1] {
-                    previous[j - 1] + 1
-                } else {
-                    previous[j].max(row[j - 1])
-                };
-            }
-            std::mem::swap(&mut previous, &mut row);
-            row.fill(0);
-        }
-        let matches = previous[b.len()];
-        let compatible = matches >= a.len().min(3)
-            && matches * 100 >= a.len() * 60
-            && matches * 100 >= b.len() * 60;
-        debug!(
-            "Lyrics: timing match {} with {} {matches} / {} text lines, {} timed lines; accepted: {compatible}",
-            text.source,
-            timing.source,
-            a.len(),
-            b.len()
-        );
-        compatible
-    }
-
-    fn request(&mut self, provider: &'static str, stage: u8) {
-        let stage = if provider == "lrclib" && self.artist.is_empty() { 1 } else { stage };
-        let search = self.search_title();
-        let url = match provider {
-            "lrclib" => {
-                let mut url = Url::parse("https://lrclib.net/api/search").unwrap();
-                {
-                    let mut query = url.query_pairs_mut();
-                    query.append_pair("track_name", &search);
-                    if stage == 0 && !self.artist.is_empty() {
-                        query.append_pair("artist_name", &self.artist);
-                    }
-                }
-                url
-            }
-            "simpmusic" => {
-                if !VIDEO_ID.is_match(&self.id) {
-                    self.cache.insert(provider, Found::default());
-                    self.resolve();
-                    return;
-                }
-                Url::parse(&format!("https://api-lyrics.simpmusic.org/v1/{}", self.id)).unwrap()
-            }
-            "kugou" => {
-                let mut url = Url::parse("https://lyrics.kugou.com/search").unwrap();
-                {
-                    let mut query = url.query_pairs_mut();
-                    query.append_pair("ver", "1");
-                    query.append_pair("client", "pc");
-                    query.append_pair("man", "yes");
-                    query.append_pair("keyword", &search);
-                    if self.duration > 0.0 {
-                        query.append_pair("duration", &((self.duration * 1000.0).round() as i64).to_string());
-                    }
-                }
-                url
-            }
-            "genius" => {
-                let mut url = Url::parse("https://genius.com/api/search/multi").unwrap();
-                url.query_pairs_mut()
-                    .append_pair("q", &search)
-                    .append_pair("page", "1")
-                    .append_pair("per_page", "5");
-                url
-            }
-            _ => {
-                if self.artist.is_empty() {
-                    self.cache.insert(provider, Found::default());
-                    self.resolve();
-                    return;
-                }
-                let mut url = Url::parse("https://api.lyrics.ovh/v1/").unwrap();
-                if let Ok(mut segments) = url.path_segments_mut() {
-                    segments.pop_if_empty().push(&self.artist).push(&search);
-                }
-                url
-            }
-        };
-        self.fetch(provider, url, stage);
-    }
-
-    fn fetch(&mut self, provider: &'static str, url: Url, stage: u8) {
-        if let Some((p, s, _)) = &self.inflight {
-            if *p == provider && *s == stage {
-                return;
-            }
-        }
-        if self.inflight.is_some() {
+        // The lookup names come from the same player data as the ID, so
+        // they never describe the previous song.
+        let title = if state.lyrics_title.trim().is_empty() { state.title.trim() } else { state.lyrics_title.trim() };
+        let artist = if state.lyrics_artist.trim().is_empty() { state.artist.trim() } else { state.lyrics_artist.trim() };
+        let same = self.track.as_ref().is_some_and(|t| t.id == state.id);
+        if !same {
             self.cancel();
+            self.started = false;
+            self.track = Some(Track { id: state.id.clone(), ..Track::default() });
+            self.show(LyricsView::status(&state.id, "idle"));
         }
-        let token = self.generation;
-        let tx = self.tx.clone();
-        let http = self.http.clone();
-        let handle = tauri::async_runtime::spawn(async move {
-            let response = download(http, provider, stage, url).await;
-            let _ = tx.send(Msg::Fetched { provider, stage, token, response });
-        });
-        self.inflight = Some((provider, stage, handle));
+        let Some(track) = self.track.as_mut() else { return };
+        if !self.started {
+            if !title.is_empty() {
+                track.title = search_title(title, artist);
+                track.artist = artist.to_string();
+            }
+            if state.duration > 0.0 {
+                track.duration = state.duration;
+            }
+            // The length helps pick the right version; it's known a moment
+            // after the song starts. Don't wait for it forever.
+            if track.duration > 0.0 || state.position > 2.0 {
+                self.maybe_start();
+            }
+        }
     }
 
-    fn on_fetched(&mut self, provider: &'static str, stage: u8, token: u64, response: Response) {
-        match &self.inflight {
-            Some((p, s, _)) if token == self.generation && *p == provider && *s == stage => {}
-            _ => return,
-        }
-        self.inflight = None;
-        if !response.ok && !(provider == "lyricsovh" && response.status == 404) {
-            let status = if response.status > 0 {
-                format!(" (HTTP {})", response.status)
-            } else {
-                String::new()
-            };
-            self.provider_errors.insert(
-                provider,
-                format!(
-                    "{} is unavailable{status}. Reopen the panel or reselect the source in 30 seconds to retry.",
-                    provider_name(provider)
-                ),
-            );
-            self.failed_until.insert(provider, Instant::now() + Duration::from_secs(30));
-        } else {
-            self.provider_errors.remove(provider);
-            self.failed_until.remove(provider);
-        }
-        self.finish(provider, stage, &response.body, response.ok);
-    }
-
-    fn finish(&mut self, provider: &'static str, stage: u8, body: &[u8], ok: bool) {
-        if provider == "genius" && (stage == 0 || stage == 2) {
-            if let Some(url) = ok.then(|| self.genius_search(body)).flatten() {
-                self.fetch(provider, url, 1);
-                return;
-            }
-            if stage == 0 {
-                let mut url = Url::parse("https://genius.com/api/search/song").unwrap();
-                url.query_pairs_mut().append_pair("q", &self.search_title());
-                self.fetch(provider, url, 2);
-                return;
-            }
-        }
-        if provider == "lrclib" && stage == 0 {
-            match ok.then(|| self.lrclib(body, false)).flatten() {
-                Some(found) => {
-                    self.cache.insert(provider, found);
-                    if self.open {
-                        self.resolve();
-                    }
-                }
-                // Nothing with this artist: try the title alone.
-                None if ok => self.request(provider, 1),
-                None => {
-                    self.cache.insert(provider, Found::default());
-                    if self.open {
-                        self.resolve();
-                    }
-                }
-            }
+    fn maybe_start(&mut self) {
+        let Some(track) = self.track.clone() else { return };
+        if !self.open || self.started || track.title.is_empty() {
             return;
         }
-        if provider == "kugou" && stage == 0 && ok {
-            if let Some(url) = self.kugou_candidate(body) {
-                self.fetch(provider, url, 1);
-                return;
-            }
+        self.started = true;
+        if let Some(view) = self.cache.get(&track.id).cloned() {
+            self.show(view);
+            return;
         }
-        let found = if ok {
-            match (provider, stage) {
-                ("lrclib", _) => self.lrclib(body, true),
-                ("lyricsovh", _) => lyrics_ovh(body),
-                ("simpmusic", _) => self.simp_music(body),
-                ("kugou", 1) => kugou_download(body),
-                ("genius", 1) => genius_lyrics(body),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        self.cache.insert(provider, found.unwrap_or_default());
-        if self.open {
-            self.resolve();
-        }
+        debug!("Lyrics: looking up {} \"{}\" by \"{}\", {:.0}s", track.id, track.title, track.artist, track.duration);
+        self.show(LyricsView::status(&track.id, "loading"));
+        let generation = self.generation;
+        let (http, api, tx) = (self.http.clone(), self.api.clone(), self.tx.clone());
+        self.inflight = Some(tauri::async_runtime::spawn(async move {
+            let view = lookup(http, api, track).await;
+            let _ = tx.send(Msg::Done { generation, view });
+        }));
     }
-
-    // -------------------------------------------------------------- parsers
-
-    fn lrclib(&self, body: &[u8], title_only: bool) -> Option<Found> {
-        let entries: Value = serde_json::from_slice(body).ok()?;
-        let entries = entries.as_array()?;
-        let wanted_title = normalized(&self.search_title());
-        let wanted_artist = normalized(&self.artist);
-        let mut best = None;
-        let mut best_score = -1;
-        for item in entries {
-            let found_title = normalized(str_of(item, "trackName"));
-            let found_artist = normalized(str_of(item, "artistName"));
-            let artist_match = similar(&found_artist, &wanted_artist);
-            let instrumental = item.get("instrumental").and_then(Value::as_bool).unwrap_or(false);
-            if !title_similar(&found_title, &wanted_title) || (!title_only && !artist_match) || instrumental {
-                continue;
-            }
-            let plain = str_of(item, "plainLyrics").trim();
-            let synced = str_of(item, "syncedLyrics").trim();
-            if plain.is_empty() && synced.is_empty() {
-                continue;
-            }
-            let found_duration = item.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-            let both_durations = self.duration > 0.0 && found_duration > 0.0;
-            if both_durations && (found_duration - self.duration).abs() > 15.0 {
-                continue;
-            }
-            // A title-only match must at least have a close duration.
-            if !artist_match && !both_durations {
-                continue;
-            }
-            let mut score = (if found_title == wanted_title { 4 } else { 0 })
-                + (if found_artist == wanted_artist { 2 } else { 0 })
-                + (if synced.is_empty() { 0 } else { 2 });
-            if both_durations {
-                score += (3 - ((found_duration - self.duration).abs() / 5.0) as i32).max(0);
-            }
-            if score > best_score {
-                best_score = score;
-                best = Some(Found::new("lrclib", plain, synced));
-            }
-        }
-        best
-    }
-
-    fn simp_music(&self, body: &[u8]) -> Option<Found> {
-        let doc: Value = serde_json::from_slice(body).ok()?;
-        if doc.get("success").and_then(Value::as_bool) != Some(true) {
-            return None;
-        }
-        for item in doc.get("data")?.as_array()? {
-            if str_of(item, "videoId") != self.id {
-                continue;
-            }
-            let plain = str_of(item, "plainLyric").trim();
-            let synced = str_of(item, "syncedLyrics").trim();
-            if !plain.is_empty() || !synced.is_empty() {
-                return Some(Found::new("simpmusic", plain, synced));
-            }
-        }
-        None
-    }
-
-    fn kugou_candidate(&self, body: &[u8]) -> Option<Url> {
-        let doc: Value = serde_json::from_slice(body).ok()?;
-        let wanted = normalized(&self.search_title());
-        for item in doc.get("candidates")?.as_array()? {
-            let song = normalized(str_of(item, "song"));
-            let milliseconds = item.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-            let lyric_id = match item.get("id") {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Number(n)) => n.to_string(),
-                _ => String::new(),
-            };
-            let access_key = str_of(item, "accesskey");
-            if !title_similar(&song, &wanted)
-                || (self.duration > 0.0
-                    && milliseconds > 0.0
-                    && (milliseconds / 1000.0 - self.duration).abs() > 15.0)
-                || !DIGITS.is_match(&lyric_id)
-                || !ACCESS_KEY.is_match(access_key)
-            {
-                continue;
-            }
-            let mut url = Url::parse("https://lyrics.kugou.com/download").unwrap();
-            url.query_pairs_mut()
-                .append_pair("ver", "1")
-                .append_pair("client", "pc")
-                .append_pair("id", &lyric_id)
-                .append_pair("accesskey", access_key)
-                .append_pair("fmt", "lrc")
-                .append_pair("charset", "utf8");
-            return Some(url);
-        }
-        None
-    }
-
-    fn genius_search(&self, body: &[u8]) -> Option<Url> {
-        let Ok(doc) = serde_json::from_slice::<Value>(body) else {
-            debug!("Lyrics: Genius search returned invalid JSON");
-            return None;
-        };
-        let response = doc.get("response")?;
-        let mut sections: Vec<Value> = Vec::new();
-        if let Some(hits) = response.get("hits").and_then(Value::as_array).filter(|h| !h.is_empty()) {
-            sections.push(json!({ "hits": hits }));
-        }
-        if let Some(more) = response.get("sections").and_then(Value::as_array) {
-            sections.extend(more.iter().cloned());
-        }
-        let wanted = normalized(&self.search_title());
-        let wanted_artist = normalized(&self.artist);
-        let mut best = None;
-        let mut best_score = -1;
-        let mut hits = 0;
-        for section in &sections {
-            let Some(list) = section.get("hits").and_then(Value::as_array) else { continue };
-            for hit in list {
-                hits += 1;
-                let Some(item) = hit.get("result") else { continue };
-                let found = normalized(str_of(item, "title"));
-                if !title_similar(&found, &wanted) {
-                    continue;
-                }
-                let Ok(url) = Url::parse(str_of(item, "url")) else { continue };
-                if url.scheme() != "https" || url.host_str() != Some("genius.com") || !url.path().ends_with("-lyrics") {
-                    continue;
-                }
-                let artist = item
-                    .get("primary_artist")
-                    .map(|a| normalized(str_of(a, "name")))
-                    .unwrap_or_default();
-                let score = (if found == wanted { 4 } else { 0 })
-                    + (if similar(&artist, &wanted_artist) { 1 } else { 0 });
-                if score > best_score {
-                    best_score = score;
-                    best = Some(url);
-                }
-            }
-        }
-        debug!("Lyrics: Genius search hits: {hits} matched page: {}", best.is_some());
-        best
-    }
-}
-
-fn lyrics_ovh(body: &[u8]) -> Option<Found> {
-    let doc: Value = serde_json::from_slice(body).ok()?;
-    let plain = str_of(&doc, "lyrics").trim();
-    (!plain.is_empty()).then(|| Found::new("lyricsovh", plain, ""))
-}
-
-fn kugou_download(body: &[u8]) -> Option<Found> {
-    let doc: Value = serde_json::from_slice(body).ok()?;
-    let content: String = str_of(&doc, "content").chars().filter(|c| !c.is_whitespace()).collect();
-    let decoded = base64::engine::general_purpose::STANDARD.decode(content).ok()?;
-    let synced = String::from_utf8_lossy(&decoded).trim().to_string();
-    ANY_STAMP.is_match(&synced).then(|| Found::new("kugou", "", &synced))
-}
-
-/// Lyrics from a Genius song page: the text of each data-lyrics-container div.
-fn genius_lyrics(body: &[u8]) -> Option<Found> {
-    let html = String::from_utf8_lossy(body);
-    let mut parts = Vec::new();
-    for container in GENIUS_CONTAINER.find_iter(&html) {
-        let begin = container.end();
-        let mut depth = 1;
-        let mut end = None;
-        for tag in DIV_TAG.find_iter(&html[begin..]) {
-            if tag.as_str().starts_with("</") {
-                depth -= 1;
-            } else {
-                depth += 1;
-            }
-            if depth == 0 {
-                end = Some(begin + tag.start());
-                break;
-            }
-        }
-        let Some(end) = end else { continue };
-        let part = html_to_text(&html[begin..end]);
-        if !part.is_empty() {
-            parts.push(part);
-        }
-    }
-    let plain = parts.join("\n\n").trim().to_string();
-    debug!("Lyrics: Genius lyric sections: {} characters: {}", parts.len(), plain.chars().count());
-    (!plain.is_empty()).then(|| Found::new("genius", &plain, ""))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn state(title: &str, artist: &str) -> State {
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let mut s = State::with_window(None, tx);
-        s.title = title.into();
-        s.artist = artist.into();
-        s
+    fn track(duration: f64) -> Track {
+        Track { id: "FGBhQbmPwH8".into(), title: "One More Time".into(), artist: "Daft Punk".into(), duration }
     }
 
+    fn synced(provider: &'static str, duration: f64, words: &[&str]) -> Candidate {
+        Candidate {
+            provider,
+            title: "One More Time".into(),
+            artist: "Daft Punk".into(),
+            duration,
+            synced: true,
+            lines: words.iter().enumerate().map(|(i, w)| Line { time: Some(i as f64 * 5.0), text: (*w).into() }).collect(),
+            ..Candidate::default()
+        }
+    }
+
+    fn plain(words: &[&str]) -> Candidate {
+        Candidate {
+            provider: "youtube",
+            lines: words.iter().map(|w| Line { time: None, text: (*w).into() }).collect(),
+            credit: "LyricFind".into(),
+            ..Candidate::default()
+        }
+    }
+
+    const SONG: [&str; 5] = ["One more time", "We're gonna celebrate", "Oh yeah, all right", "Don't stop the dancing", "One more time"];
+
     #[test]
-    fn normalizes() {
+    fn normalizes_and_cleans_titles() {
         assert_eq!(normalized("Hello, World! (Official Video)"), "hello world");
         assert_eq!(normalized("  Café   Song "), "cafe song");
+        assert_eq!(search_title("Song - Artist", "Artist"), "Song");
+        assert_eq!(search_title("Artist - Song", "Artist"), "Song");
+        assert_eq!(search_title("Theme | Some Game OST", "x"), "Theme");
+        assert_eq!(search_title("曲名【ゲームOST】", "x"), "曲名");
     }
 
     #[test]
-    fn search_titles() {
-        assert_eq!(state("Song - Artist", "Artist").search_title(), "Song");
-        assert_eq!(state("Artist - Song", "Artist").search_title(), "Song");
-        assert_eq!(state("Theme | Some Game OST", "x").search_title(), "Theme");
-        assert_eq!(state("曲名【ゲームOST】", "x").search_title(), "曲名");
+    fn parses_lrc_and_plain() {
+        let lines = parse_lrc("[ar:Daft Punk]\n[00:10.50]Second\n[00:01.00][01:00.00]First <00:01.20>word\n[00:20.00]");
+        let times: Vec<f64> = lines.iter().filter_map(|l| l.time).collect();
+        assert_eq!(times, vec![1.0, 10.5, 20.0, 60.0]);
+        assert_eq!(lines[0].text, "First word");
+        assert_eq!(lines[2].text, "");
+        let p = parse_plain("\n\nOne\n\n\n\nTwo\nThree\n\n");
+        assert_eq!(p.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), vec!["One", "", "Two", "Three"]);
     }
 
     #[test]
-    fn timing_needs_matching_lines() {
-        let s = state("t", "a");
-        let text = Found::new("genius", "one line\ntwo lines\nthree lines\nfour", "");
-        let good = Found::new("lrclib", "", "[00:01.00] One line\n[00:02.00] Two lines\n[00:03.00] Three lines\n[00:04.00] Four");
-        let bad = Found::new("lrclib", "", "[00:01.00] Other\n[00:02.00] Words\n[00:03.00] Entirely");
-        assert!(s.timing_compatible(&text, &good));
-        assert!(!s.timing_compatible(&text, &bad));
+    fn drops_a_leading_credit_line() {
+        let mut lines = vec![
+            Line { time: Some(0.0), text: "One More Time (Radio Edit) - Daft Punk".into() },
+            Line { time: Some(1.0), text: "One more time".into() },
+        ];
+        drop_credit_lines(&mut lines, "One More Time", "Daft Punk");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "One more time");
     }
 
     #[test]
-    fn genius_html() {
-        let html = br#"<div data-lyrics-container="true">First &amp; line<br/>Second <i>line</i></div><div>skip</div>"#;
-        assert_eq!(genius_lyrics(html).unwrap().plain, "First & line\nSecond line");
+    fn picks_the_source_that_agrees_with_the_others() {
+        let wrong = synced("lastwave", 320.0, &["Other words", "Entirely", "A different song", "Still not it", "Nope"]);
+        let right = synced("lrclib", 320.0, &SONG);
+        let view = choose(&track(320.0), vec![wrong, right, plain(&SONG)]);
+        assert_eq!((view.status.as_str(), view.provider.as_str(), view.synced), ("found", "LRCLIB", true));
+    }
+
+    #[test]
+    fn rejects_another_version_by_length() {
+        let radio_edit = synced("lastwave", 236.0, &SONG);
+        let view = choose(&track(320.0), vec![radio_edit, plain(&SONG)]);
+        assert_eq!(view.provider, "YouTube Music");
+        assert_eq!(view.credit, "LyricFind");
+        assert!(!view.synced);
+    }
+
+    #[test]
+    fn closer_length_wins_when_both_agree() {
+        let close = synced("lastwave", 321.0, &SONG);
+        let far = synced("lrclib", 332.0, &SONG);
+        assert_eq!(choose(&track(320.0), vec![far, close]).provider, "LastWave Lyrics");
+    }
+
+    #[test]
+    fn nothing_found() {
+        let view = choose(&track(320.0), vec![]);
+        assert_eq!(view.status, "none");
+        assert!(view.lines.is_empty());
+    }
+
+    #[test]
+    fn reads_records() {
+        let lw = json!({ "title": "One More Time", "artist": "Daft Punk", "durationMs": 320000, "syncType": "word",
+            "lines": [{ "start": 1171, "text": "One more time", "isBg": false }, { "start": 2000, "text": "(bg)", "isBg": true }] });
+        let c = lastwave_record(&lw).unwrap();
+        assert_eq!((c.duration, c.word_synced, c.lines.len()), (320.0, true, 1));
+        assert_eq!(c.lines[0].time, Some(1.171));
+        let lr = json!({ "trackName": "One More Time", "artistName": "Daft Punk", "duration": 320.0,
+            "syncedLyrics": "[00:01.00]a\n[00:02.00]b\n[00:03.00]c", "plainLyrics": "a\nb\nc" });
+        assert!(lrclib_record(&lr).unwrap().synced);
+        assert!(lrclib_record(&json!({ "instrumental": true })).is_none());
     }
 }

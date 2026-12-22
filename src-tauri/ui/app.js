@@ -34,6 +34,9 @@ const ICONS = {
   pause: '<path d="M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-12"/><path d="M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-12"/>',
   previous: '<path d="M20 5v14l-12 -7l12 -7"/><path d="M4 5v14"/>',
   next: '<path d="M4 5v14l12 -7l-12 -7"/><path d="M20 5v14"/>',
+  // The speaker follows the volume: volume-off (muted), volume (low, one
+  // wave, Tabler's volume-2), volume-high (two waves, Tabler's volume).
+  "volume-high": '<path d="M15 8a5 5 0 0 1 0 8"/><path d="M17.7 5a9 9 0 0 1 0 14"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/>',
   volume: '<path d="M15 8a5 5 0 0 1 0 8"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/>',
   "volume-off": '<path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/><path d="M16 10l4 4m0 -4l-4 4"/>',
   repeat: '<path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/>',
@@ -42,7 +45,11 @@ const ICONS = {
   "thumb-up": '<path d="M7 11v8a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1h3a4 4 0 0 0 4 -4v-1a2 2 0 0 1 4 0v5h3a2 2 0 0 1 2 2l-1 5a2 3 0 0 1 -2 2h-7a3 3 0 0 1 -3 -3"/>',
   "thumb-down": '<path d="M7 13v-8a1 1 0 0 0 -1 -1h-2a1 1 0 0 0 -1 1v7a1 1 0 0 0 1 1h3a4 4 0 0 1 4 4v1a2 2 0 0 0 4 0v-5h3a2 2 0 0 0 2 -2l-1 -5a2 3 0 0 0 -2 -2h-7a3 3 0 0 0 -3 3"/>',
   "chevron-up": '<path d="M6 15l6 -6l6 6"/>',
+  history: '<path d="M12 8l0 4l2 2"/><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"/>',
   "chevron-down": '<path d="M6 9l6 6l6 -6"/>',
+  heart: '<path d="M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572"/>',
+  "circle-check": '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/>',
+  message: '<path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"/>',
   refresh: '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
   "chevron-left": '<path d="M15 6l-6 6l6 6"/>',
   "chevron-right": '<path d="M9 6l6 6l-6 6"/>',
@@ -478,7 +485,11 @@ function h(tag, attrs = {}, ...children) {
 const FEEDS = {
   home: { browseId: "FEmusic_home", params: null, feed: "#home-feed", chips: "#home-chips" },
   explore: { browseId: "FEmusic_explore", params: null, feed: "#explore-feed" },
+  // What you played, by day. Only for a signed-in account; drawn as one
+  // column of songs instead of the two-column lists elsewhere.
+  history: { browseId: "FEmusic_history", params: null, feed: "#history-feed", signedIn: true, rows: true },
 };
+const FEED_NAMES = { home: "Home", explore: "Explore", history: "History" };
 const views = []; // Back history of the view page: [{ browseId, params, kind }] or [{ search, params }]
 let viewToken = 0;
 let more = null; // what scrolling to the bottom loads next: { load, busy }
@@ -606,12 +617,14 @@ function shelfEl(shelf) {
   const step = () => (shelf.layout === "speed-dial" ? body.clientWidth + DIAL_GAP : body.clientWidth * 0.8);
   const scroll = (dir) => body.scrollBy({ left: dir * step(), behavior: "smooth" });
   const tools = h("div", { class: "shelf-tools" },
-    shelf.more ? h("button", { class: "btn outline small", onclick: () => openView(shelf.more) }, shelf.moreLabel || "More") : null,
+    // History has its own sidebar page, so Speed dial's History button goes.
+    shelf.more && shelf.more.browseId !== "FEmusic_history"
+      ? h("button", { class: "btn outline small", onclick: () => openView(shelf.more) }, shelf.moreLabel || "More") : null,
     shelf.layout === "carousel" || shelf.layout === "speed-dial" ? [
       h("button", { class: "round-btn", title: "Back", icon: "chevron-left", onclick: () => scroll(-1) }),
       h("button", { class: "round-btn", title: "Forward", icon: "chevron-right", onclick: () => scroll(1) }),
     ] : null);
-  const head = shelf.title || shelf.strapline || shelf.more
+  const head = shelf.title || shelf.strapline || (shelf.more && shelf.more.browseId !== "FEmusic_history")
     ? h("div", { class: "shelf-head" },
       h("div", {}, shelf.strapline ? h("div", { class: "strap" }, shelf.strapline) : null,
         shelf.title ? h("h3", {}, shelf.title) : null),
@@ -628,6 +641,9 @@ function heroEl(header) {
   const buttons = h("div", { class: "row-buttons" },
     header.play ? h("button", { class: "btn primary", onclick: () => play(header.play) },
       h("span", { icon: "play", class: "btn-fill" }), header.kind === "artist" ? "Shuffle" : "Play") : null,
+    // Albums and playlists: start shuffled instead of from the first song.
+    header.shuffle ? h("button", { class: "btn secondary", onclick: () => play(header.shuffle) },
+      h("span", { icon: "shuffle" }), "Shuffle") : null,
     header.radio ? h("button", { class: "btn secondary", onclick: () => play(header.radio) },
       h("span", { icon: "radio" }), "Radio") : null);
   const desc = header.description
@@ -662,7 +678,7 @@ function stateEl(kind, text, retry) {
 
 function markPlaying(root = document) {
   const id = player?.id || "";
-  $$(".song[data-video]", root).forEach((el) => el.classList.toggle("now", !!id && el.dataset.video === id));
+  $$(".song[data-video]", root).forEach((el) => el.classList.toggle("playing", !!id && el.dataset.video === id));
 }
 
 /** The track-list shelf of a page whose tracks continue (long playlists). */
@@ -702,10 +718,19 @@ async function checkMore() {
   if (more === current) setTimeout(checkMore, 50); // still at the bottom: keep going
 }
 
-/* ------------------------------------------------ Home and Explore */
+/* ------------------------------------------------ Home, Explore and History */
 async function loadFeed(name, force = false) {
   const f = FEEDS[name];
   const feed = $(f.feed);
+  if (f.signedIn && engine.signedIn === false) {
+    f.loaded = false;
+    feed.replaceChildren(h("div", { class: "empty" },
+      h("div", { class: "empty-icon", icon: "history" }),
+      h("h3", {}, "Sign in to see your history"),
+      h("p", {}, "The songs you play while signed in show up here."),
+      h("button", { class: "btn primary", onclick: () => call("sign_in") }, "Sign in")));
+    return;
+  }
   if (f.loaded && !force) { if (currentPage === name) setMore(feed, f.continuation); return; }
   // A forced reload while one is running (sign-in changed): run it after.
   if (f.busy) { if (force) f.again = true; return; }
@@ -719,6 +744,7 @@ async function loadFeed(name, force = false) {
     const page = await invoke("browse", { browseId: f.browseId, params: f.params });
     const got = ms();
     if (f.chips) drawChips(name, page.chips);
+    if (f.rows) page.shelves.forEach((sh) => { if (sh.layout === "list") sh.layout = "tracks"; });
     feed.replaceChildren(...page.shelves.map(shelfEl));
     requestAnimationFrame(() => dlog(`${name}: answer after ${got - asked} ms, drawn ${page.shelves.length} shelves in ${ms() - got} ms (on screen at ${ms()} ms)`));
     if (!page.shelves.length) feed.append(stateEl("error", "Nothing here right now."));
@@ -728,7 +754,7 @@ async function loadFeed(name, force = false) {
     if (currentPage === name && !views.length) { setMore(feed, page.continuation); checkMore(); }
   } catch (e) {
     dlog(`${name}: failed after ${ms() - asked} ms: ${e}`, "WARN");
-    feed.replaceChildren(stateEl("error", `Couldn't load ${name === "home" ? "Home" : "Explore"}: ${e}`, () => loadFeed(name, true)));
+    feed.replaceChildren(stateEl("error", `Couldn't load ${FEED_NAMES[name] || name}: ${e}`, () => loadFeed(name, true)));
   } finally {
     f.busy = false;
     if (f.again) { f.again = false; loadFeed(name, true); }
@@ -996,8 +1022,22 @@ function engineChanged(previous) {
 }
 
 /* ================================================================ player bar */
+/** The speaker shows the level: muted, one wave below half, two from half up. */
+function drawVolumeIcon(volume) {
+  const mute = $("#btn-mute");
+  const icon = volume <= 0 ? "volume-off" : volume < 0.5 ? "volume" : "volume-high";
+  if (mute.dataset.icon !== icon) drawIcon(mute, icon);
+  mute.title = icon === "volume-off" ? "Unmute" : "Mute";
+}
+
 function renderPlayer(s) {
+  const songChanged = (player?.id || "") !== (s.id || "");
   player = s;
+  playerAt = performance.now();
+  if (songChanged && nowOpen()) {
+    if (nowTab === "comments") renderComments();
+    if (nowTab === "lyrics") renderLyrics();
+  }
   if (JSON.stringify(s.account ?? null) !== JSON.stringify(account)) {
     account = s.account ?? null;
     renderAccount();
@@ -1038,12 +1078,10 @@ function renderPlayer(s) {
   repeat.classList.toggle("on", s.repeat === "ALL" || s.repeat === "ONE");
   repeat.title = { ALL: "Repeat all", ONE: "Repeat one" }[s.repeat] || "Repeat off";
   $("#btn-shuffle").classList.toggle("on", !!s.shuffle);
-  ["#btn-repeat", "#btn-shuffle"].forEach((sel) => { $(sel).disabled = !s.available; });
+  ["#btn-repeat", "#btn-shuffle", "#btn-dismiss"].forEach((sel) => { $(sel).disabled = !s.available; });
 
-  const mute = $("#btn-mute");
-  const muteIcon = (s.volume ?? 1) === 0 ? "volume-off" : "volume";
-  if (mute.dataset.icon !== muteIcon) drawIcon(mute, muteIcon);
-  mute.title = muteIcon === "volume-off" ? "Unmute" : "Mute";
+  // While dragging, the slider already set the icon; the engine's answer lags.
+  if (!$("#volume").matches(":active")) drawVolumeIcon(s.volume ?? 1);
 
   renderNowCover();
   if (renderPlayer.status !== s.status) {
@@ -1076,6 +1114,10 @@ function renderPlayer(s) {
 
 function wirePlayer() {
   $("#btn-play").addEventListener("click", () => call("player_command", { action: "toggle" }));
+  $("#btn-dismiss").addEventListener("click", () => {
+    closeNow();
+    call("player_command", { action: "dismiss" });
+  });
   for (const action of ["like", "dislike", "repeat", "shuffle"]) {
     $(`#btn-${action}`).addEventListener("click", () => call("player_command", { action }));
   }
@@ -1125,6 +1167,7 @@ function wirePlayer() {
   let last = 0;
   vol.addEventListener("input", () => {
     setFill(vol);
+    drawVolumeIcon(Number(vol.value));
     const now = Date.now();
     if (now - last > 80) { last = now; call("player_command", { action: "volume", value: Number(vol.value) }); }
   });
@@ -1354,8 +1397,8 @@ function wireReleaseNotes() {
 /* ================================================================ now playing
    The ⌃ button's view: the cover large on the left, and YouTube Music's
    tabs on the right. Up next is the engine's own queue (the "queue"
-   event); Related is a browse page named by the queue; Lyrics and
-   Comments come in later steps. */
+   event); Related is a browse page named by the queue; Lyrics come from
+   lyrics.rs ("lyrics" event) and Comments from the API (`comments`). */
 let queue = { items: [], chips: [], current: null };
 let nowTab = "upnext";
 let related = { id: null, el: null };
@@ -1384,6 +1427,7 @@ function closeNow() {
   if (now.hidden || now._closing) return;
   drawIcon($("#btn-expand"), "chevron-up");
   $("#btn-expand").title = "Open the player";
+  setLyricsOpen(false);
   if (reduceMotion()) { now.hidden = true; return; }
   now._closing = now.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(28px)" }],
     { duration: 180, easing: "ease-in" });
@@ -1417,10 +1461,12 @@ function showNowTab(name) {
   placeNowInd(changed);
   const body = $("#now-body");
   if (changed) body.scrollTop = 0;
+  // Lyrics are looked up only while their tab is on screen.
+  setLyricsOpen(name === "lyrics");
   if (name === "upnext") renderQueue();
   else if (name === "related") renderRelated();
-  else if (name === "lyrics") body.replaceChildren(nowNote("music", "Lyrics", "Lyrics arrive in the next step."));
-  else body.replaceChildren(nowNote("info", "Comments", "Comments arrive in a later step."));
+  else if (name === "lyrics") renderLyrics();
+  else renderComments();
 }
 
 function nowNote(icon, title, text) {
@@ -1499,6 +1545,225 @@ async function renderRelated() {
   }
 }
 
+/* ------------------------------------------------ lyrics
+   lyrics.rs asks LRCLIB, LastWave and YouTube Music at once and sends the
+   best ("lyrics" event). The source is named in small text above them.
+   Synced lyrics follow the song: the current line is lit and kept in the
+   middle (unless you scrolled in the last few seconds), and clicking a line
+   seeks there. The position comes every 500 ms; in between it's counted on
+   from the clock, so the highlight moves on time. */
+let lyrics = { view: null, open: false, lines: [], active: -1, frame: 0, userScroll: 0 };
+let playerAt = 0; // performance.now() of the last player-state
+
+function setLyricsOpen(open) {
+  if (lyrics.open === open) return;
+  lyrics.open = open;
+  if (!open) cancelAnimationFrame(lyrics.frame);
+  invoke("lyrics_panel", { open })
+    .then((view) => { if (open) onLyrics(view); })
+    .catch((e) => dlog(`lyrics_panel failed: ${e}`, "WARN"));
+}
+
+function onLyrics(view) {
+  lyrics.view = view;
+  if (nowOpen() && nowTab === "lyrics") renderLyrics();
+}
+
+function renderLyrics() {
+  const body = $("#now-body");
+  cancelAnimationFrame(lyrics.frame);
+  lyrics.lines = [];
+  lyrics.active = -1;
+  const view = lyrics.view;
+  if (!player?.id) {
+    body.replaceChildren(nowNote("music", "No lyrics yet", "Play a song to see its lyrics."));
+    return;
+  }
+  if (!view || view.videoId !== player.id || view.status === "idle" || view.status === "loading") {
+    body.replaceChildren(stateEl("loading"));
+    return;
+  }
+  if (view.status !== "found") {
+    body.replaceChildren(nowNote("music", "No lyrics available", "None of the lyrics sources have this song."));
+    return;
+  }
+  const name = view.providerUrl
+    ? h("a", { class: "ly-provider", onclick: () => call("open_external", { url: view.providerUrl }) }, view.provider)
+    : h("span", { class: "ly-provider" }, view.provider);
+  const source = h("div", { class: "ly-source" }, "Lyrics from ", name, view.credit ? ` · ${view.credit}` : "");
+  const lines = view.lines.map((l) => {
+    if (!view.synced) return h("div", { class: `ly-line plain${l.text ? "" : " gap"}` }, l.text);
+    return h("div", {
+      class: `ly-line synced${l.text ? "" : " pause"}`,
+      title: "Play from here",
+      onclick: () => { lyrics.userScroll = 0; call("player_command", { action: "seek", value: l.time }); },
+    }, l.text || "♪");
+  });
+  lyrics.lines = lines;
+  body.replaceChildren(h("div", { class: `lyrics${view.synced ? " is-synced" : ""}` }, source, ...lines));
+  if (view.synced) followLyrics(true);
+}
+
+/** The song's position now, counted on from the last report while playing. */
+function songPosition() {
+  if (!player) return 0;
+  const moved = player.status === "Playing" ? (performance.now() - playerAt) / 1000 : 0;
+  return (player.position || 0) + moved;
+}
+
+function followLyrics(first = false) {
+  const view = lyrics.view;
+  if (!view?.synced || !nowOpen() || nowTab !== "lyrics" || !lyrics.lines.length) return;
+  // A little early, so the line lights as it's sung rather than after.
+  const pos = songPosition() + 0.2;
+  let index = -1;
+  for (let i = 0; i < view.lines.length; i++) {
+    if (view.lines[i].time <= pos) index = i; else break;
+  }
+  if (index !== lyrics.active) {
+    lyrics.lines.forEach((el, i) => {
+      el.classList.toggle("active", i === index);
+      el.classList.toggle("past", i < index);
+    });
+    lyrics.active = index;
+    const el = lyrics.lines[Math.max(index, 0)];
+    if (el && Date.now() - lyrics.userScroll > 3000) {
+      el.scrollIntoView({ block: "center", behavior: first || reduceMotion() ? "auto" : "smooth" });
+    }
+  }
+  lyrics.frame = requestAnimationFrame(() => followLyrics());
+}
+
+/* ------------------------------------------------ comments
+   From the API, as YouTube Music's Comments tab shows them: the count,
+   Top or Newest, 20 at a time (more as you scroll), and each comment's
+   replies on request. Loaded once per song. */
+let comments = { videoId: null, el: null, list: null, more: null, busy: false };
+
+async function renderComments(force = false) {
+  const body = $("#now-body");
+  const id = player?.id;
+  if (!id) {
+    comments = { videoId: null, el: null, list: null, more: null, busy: false };
+    body.replaceChildren(nowNote("message", "No comments yet", "Play a song to see its comments."));
+    return;
+  }
+  if (!force && comments.videoId === id && comments.el) { body.replaceChildren(comments.el); return; }
+  comments = { videoId: id, el: null, list: null, more: null, busy: true };
+  body.replaceChildren(stateEl("loading"));
+  try {
+    const page = await invoke("comments", { videoId: id });
+    if (comments.videoId !== id) return;
+    comments.el = commentsEl(page);
+    if (nowOpen() && nowTab === "comments") body.replaceChildren(comments.el);
+  } catch (e) {
+    if (comments.videoId !== id) return;
+    comments.videoId = null;
+    if (nowOpen() && nowTab === "comments") body.replaceChildren(stateEl("error", `Couldn't load the comments: ${e}`, () => renderComments(true)));
+  } finally {
+    if (comments.videoId === id) comments.busy = false;
+  }
+}
+
+function commentsEl(page) {
+  if (!page.comments.length) {
+    return nowNote("message", "No comments", "This song has no comments, or they're turned off.");
+  }
+  const list = h("div", { class: "cm-list" }, page.comments.map(commentEl));
+  comments.list = list;
+  comments.more = page.continuation;
+  const sorts = page.sorts.length
+    ? h("div", { class: "q-chips" }, page.sorts.map((s) => h("button", {
+      class: `chip${s.selected ? " selected" : ""}`,
+      onclick: () => { if (!s.selected) sortComments(s.token); },
+    }, s.title)))
+    : null;
+  return h("div", { class: "comments" },
+    page.count ? h("div", { class: "cm-count" }, page.count) : null, sorts, list);
+}
+
+async function sortComments(token) {
+  const id = comments.videoId;
+  const body = $("#now-body");
+  body.replaceChildren(stateEl("loading"));
+  try {
+    const page = await invoke("comments_more", { continuation: token });
+    if (comments.videoId !== id) return;
+    comments.el = commentsEl(page);
+    if (nowOpen() && nowTab === "comments") { body.replaceChildren(comments.el); body.scrollTop = 0; }
+  } catch (e) {
+    if (nowOpen() && nowTab === "comments") body.replaceChildren(stateEl("error", `Couldn't load the comments: ${e}`, () => renderComments(true)));
+  }
+}
+
+/** Scrolled near the end of the Comments tab: the next 20. */
+async function moreComments() {
+  const body = $("#now-body");
+  if (nowTab !== "comments" || !comments.more || comments.busy || !comments.list) return;
+  if (body.scrollTop + body.clientHeight < body.scrollHeight - 400) return;
+  const id = comments.videoId;
+  comments.busy = true;
+  try {
+    const page = await invoke("comments_more", { continuation: comments.more });
+    if (comments.videoId !== id) return;
+    page.comments.forEach((c) => comments.list.append(commentEl(c)));
+    comments.more = page.continuation;
+  } catch (e) {
+    dlog(`more comments failed: ${e}`, "WARN");
+    comments.more = null;
+  } finally {
+    comments.busy = false;
+  }
+}
+
+function commentEl(c) {
+  const author = c.channel
+    ? h("button", { class: "link cm-author", onclick: () => openView(c.channel) }, c.author)
+    : h("span", { class: "cm-author" }, c.author);
+  const replies = h("div", { class: "cm-replies" });
+  let token = c.replies;
+  let shown = false;
+  const loadReplies = async (button) => {
+    button.disabled = true;
+    try {
+      const page = await invoke("comments_more", { continuation: token });
+      replies.querySelector(":scope > .cm-more")?.remove();
+      page.comments.forEach((r) => replies.append(commentEl(r)));
+      token = page.continuation;
+      if (token) replies.append(h("button", { class: "link cm-more", onclick: (e) => loadReplies(e.currentTarget) }, "Show more replies"));
+      return true;
+    } catch (e) {
+      dlog(`comment replies failed: ${e}`, "WARN");
+      button.disabled = false;
+      return false;
+    }
+  };
+  const toggle = c.replies && c.replyCount
+    ? h("button", { class: "link cm-toggle", onclick: async (e) => {
+      const button = e.currentTarget;
+      if (!shown && !replies.childElementCount && !(await loadReplies(button))) return;
+      shown = !shown;
+      replies.hidden = !shown;
+      button.disabled = false;
+      button.textContent = shown ? "Hide replies" : `${c.replyCount} ${c.replyCount === "1" ? "reply" : "replies"}`;
+    } }, `${c.replyCount} ${c.replyCount === "1" ? "reply" : "replies"}`)
+    : null;
+  replies.hidden = true;
+  return h("div", { class: "cm" },
+    h("div", { class: "cm-avatar" }, picture(c.avatar, "user")),
+    h("div", { class: "cm-main" },
+      h("div", { class: "cm-head" },
+        author,
+        c.verified || c.creator ? h("span", { class: "cm-badge", icon: "circle-check", title: c.creator ? "Artist" : "Verified" }) : null,
+        h("span", { class: "cm-time" }, c.published)),
+      h("div", { class: "cm-text" }, c.text),
+      h("div", { class: "cm-tools" },
+        h("span", { class: "cm-likes" }, h("span", { icon: "thumb-up" }), c.likes || ""),
+        c.hearted ? h("span", { class: "cm-heart", icon: "heart", title: "Liked by the creator" }) : null,
+        toggle),
+      replies));
+}
+
 /* ================================================================ debug page */
 const MAX_CONSOLE_LINES = 2000;
 
@@ -1574,6 +1839,11 @@ async function start() {
 
   await listen("player-state", (e) => renderPlayer(e.payload));
   await listen("queue", (e) => onQueue(e.payload));
+  await listen("lyrics", (e) => onLyrics(e.payload));
+  // Scrolling the lyrics yourself pauses following the song for a moment.
+  const nowBody = $("#now-body");
+  ["wheel", "touchmove"].forEach((type) => nowBody.addEventListener(type, () => { lyrics.userScroll = Date.now(); }, { passive: true }));
+  nowBody.addEventListener("scroll", moreComments, { passive: true });
   onQueue(await invoke("get_queue"));
   const setEngine = (status) => {
     dlog(`engine status ${status.status}, signed in ${status.signedIn} (at ${ms()} ms)`, "DEBUG");

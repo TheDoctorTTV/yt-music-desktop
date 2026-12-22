@@ -28,8 +28,6 @@ pub struct PlayerState {
     pub available: bool,
     pub seeking: bool,
     pub discord_enabled: bool,
-    pub lyrics_source: String,
-    pub lyrics_open: bool,
     /// Signed in to YouTube Music (the engine page's ytcfg LOGGED_IN).
     pub signed_in: bool,
     /// ytcfg is filled in, so `signed_in` means something. Early in a page
@@ -84,8 +82,6 @@ impl Default for PlayerState {
             available: false,
             seeking: false,
             discord_enabled: false,
-            lyrics_source: "auto".into(),
-            lyrics_open: false,
             signed_in: false,
             sign_in_known: false,
             repeat: "NONE".into(),
@@ -136,6 +132,7 @@ const QUEUE_ITEMS_JS: &str = "const seen = new Set(); \
 /// A player control from the custom UI, run in the engine page.
 /// `value` is seconds for "seek", 0..1 for "volume", and an index for
 /// "queue_play" (Up next item) and "queue_chip" (Up next filter chip).
+/// "dismiss" empties the queue and stops, as YouTube Music's own close does.
 /// Repeat, shuffle and like press YouTube Music's own buttons, so its
 /// player stays in charge of the queue and the like status.
 pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<(), String> {
@@ -150,7 +147,12 @@ pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<
             "if(v && Number.isFinite(v.duration)) v.currentTime=Math.min(Math.max({},0),v.duration);",
             number()?
         ),
-        "volume" => format!("if(v) v.volume={};", number()?.clamp(0.0, 1.0)),
+        // Through YouTube's player too, so its own volume setting follows;
+        // then the video itself, for the exact value.
+        "volume" => format!(
+            "const x={}; if(p?.setVolume) {{ p.setVolume(Math.round(x*100)); if(x>0) p.unMute?.(); }} if(v) v.volume=x;",
+            number()?.clamp(0.0, 1.0)
+        ),
         "repeat" => "document.querySelector('ytmusic-player-bar .repeat')?.click();".to_string(),
         "shuffle" => "document.querySelector('ytmusic-player-bar .shuffle')?.click();".to_string(),
         "like" | "dislike" => format!(
@@ -165,6 +167,14 @@ pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<
             "document.querySelectorAll('ytmusic-player-queue ytmusic-chip-cloud-chip-renderer')[{}]?.click();",
             index(number()?)?
         ),
+        // The player bar's ✕: YouTube Music's own "dismiss queue" (its
+        // dismissQueueCommand, sent as the yt-action its app handles). It
+        // empties the queue and closes the player; pausing is a fallback.
+        "dismiss" => "document.querySelector('ytmusic-app')?.dispatchEvent(new CustomEvent('yt-action', { \
+             bubbles: true, composed: true, detail: { actionName: 'yt-dismiss-queue-command', \
+             optionalAction: false, args: [{ dismissQueueCommand: {} }], returnValue: [] } })); \
+             v?.pause();"
+            .to_string(),
         _ => return Err(format!("Unknown player action: {name}")),
     };
     crate::debug!("Player action {name} {value:?}");

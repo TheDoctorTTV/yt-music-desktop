@@ -12,7 +12,7 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
  Rust ── api.rs + music.rs: internal API calls (HTTPS, engine's cookies) → pages, account
    │
  Rust ── Hub (app.rs) ─┬─► mpris.rs    Linux media controls + artwork cache
-   │                   ├─► lyrics.rs   provider lookups (shown again in milestone 5)
+   │                   ├─► lyrics.rs   LRCLIB, LastWave, YouTube Music → Lyrics tab
    │                   └─► discord.rs  Discord IPC on its own thread
    │ every 500 ms: run js/player.js, read the result
    ▼
@@ -76,19 +76,32 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   `lockupViewModel` tiles) and is drawn as YouTube Music does: pages of
   two rows that fill the width (up to 6 tiles a row, fewer in a narrow
   window), each page read row by row, the title on the picture, the arrows
-  turning a page, plus its History button.
+  turning a page. Its History button isn't drawn: History is a sidebar page.
+- **History** (sidebar, under Explore) is the `browse` page `FEmusic_history`:
+  what you played, a shelf per day, drawn as one column of songs. It needs
+  an account, so signed out it shows a Sign in button instead of asking.
 - **Wide screens:** pages keep to a centred column at most 1320 px wide,
   instead of stretching rows of covers across the window. `music.rs` turns YouTube's large JSON into small shapes
   (Page → Shelf → Item) for the UI; it's the only file that knows YouTube's
   JSON layout. Home loads more shelves as you scroll. The UI asks for Home
   first thing at startup, without waiting for the engine.
 - **Player bar:** like/dislike (signed in), volume (the slider opens on
-  hover; the speaker mutes), repeat (off/all/one), shuffle, and ⌃ for the
+  hover; the speaker mutes and shows the level: muted, one wave below
+  half, two waves from half up, updating while you drag; it's remembered,
+  see below), repeat (off/all/one), shuffle, and ⌃ for the
   Now playing view. Clicking the bar's empty space (or its cover) does what
   ⌃ does; buttons, links, the seek row and the volume slider keep their own
   clicks. Repeat, shuffle and like press YouTube Music's own
   buttons in the engine (`player::action`), and their state is read back
-  from its store and like button by `js/player.js`.
+  from its store and like button by `js/player.js`. ✕ closes the player:
+  it sends YouTube Music's own `dismissQueueCommand` (as the `yt-action`
+  event its app handles, named `yt-dismiss-queue-command` in its script),
+  which empties the queue and stops, then pauses as a fallback. YouTube
+  Music keeps the song itself in its player (and on its server: the next
+  YouTube Music session shows it), so `Hub::dismiss` hides it: until another
+  song plays, or this one plays again, every snapshot goes out as "nothing
+  playing" to the UI, MPRIS, lyrics and Discord (volume, repeat, shuffle and
+  sign-in stay).
 - **Now playing view** (⌃, the cover, Esc closes): the cover large on the
   left and YouTube Music's tabs on the right. Clicking the big cover plays
   or pauses.
@@ -100,20 +113,51 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
     and autoplay stay in charge.
   - **Related** is the browse page the queue names for the song
     (`MPTRt_…`), loaded once per song.
-  - **Lyrics** and **Comments** come in the next steps.
+  - **Lyrics**: see Features → Lyrics.
+  - **Comments** come from the API, not the engine page. The song's `next`
+    reply has a Comments tab with a token; `next` with that token gives the
+    count, Top/Newest (each a token too) and 20 comments, in YouTube's
+    "view model" format: each thread names keys, and the text, author,
+    counts and heart are entities in `frameworkUpdates` (`music::comments`).
+    More load as you scroll; a comment's replies load when you open them.
+    Avatars only come from Google's image hosts; text is drawn as text.
+    Loaded once per song.
 - **Playing** (`js/play.js`, the one thing the UI still needs the engine
   page for) sends YouTube Music's own app a `yt-navigate` event
   with a watch endpoint, as its own links do, so the song starts in place
   without reloading the page. Clicking a cover or title opens its page; the
-  Play button on hover plays it. Artist and album names, also in the player
+  Play button on hover plays it. Albums and playlists also have Shuffle
+  next to Play: the "Shuffle play" item from the page's own ⋮ menu (found
+  by its `MUSIC_SHUFFLE` icon), or for your own playlists, which don't have
+  it, the same playlist with YouTube Music's shuffle params
+  (`wAEB8gECKAE%3D`). The playing song's row is marked with the class
+  `playing` (not `now`: that's the Now playing view's, and its grid layout
+  would apply to the row). Artist and album names, also in the player
   bar, open their pages. Back (or the mouse's back button, or Alt+Left)
   returns to the previous page.
 - **Untrusted data:** everything from YouTube is drawn as text, never HTML.
   IDs are checked before they go back to the engine, and pictures only come
   from Google's image hosts (`player::allowed_image_url`).
 - **Closing the main window quits**, hidden engine included.
-- Settings (theme, sidebar side, Discord) are saved in `settings.json` in
-  the app's config folder.
+- **Window size** is remembered in logical pixels (`window_size.rs`,
+  `window-size.json` in the config folder), saved when the window closes or
+  the app quits, and not while maximized, minimized or fullscreen. The
+  window-state plugin only restores position, maximized and fullscreen: it
+  keeps the size in physical pixels and restores it before the window is on
+  a monitor, when Wayland reports scale 1, so on a scaled screen (KDE at
+  150 %, GTK scale 2) the window came back twice as big, larger than a 4K
+  monitor.
+- Settings (theme, sidebar side, Discord, volume) are saved in
+  `settings.json` in the app's config folder.
+- **Volume is kept** (`Hub::keep_volume`): YouTube Music starts every song,
+  and every app start, at 100%. The slider sets the volume through YouTube's
+  player (`setVolume`, so its own setting follows) and the video. For the
+  first 4 seconds of each song the chosen volume is put back if the engine
+  has another; after that, a change made elsewhere (the media controls, the
+  engine window) becomes the new choice. Snapshots in the 1.2 s after a
+  slider change are ignored, so an old one can't undo it. The volume is
+  saved once it has stayed put for 1.5 s; the Settings page can't overwrite
+  it with an old copy.
 - The Settings page uses the SmartHome app's layout: a centred title and
   collapsible cards (Theme; General with the sidebar side and Discord Rich
   Presence). Cards slide open and shut and remember which are open; the
@@ -208,8 +252,8 @@ What the log records:
 | Player | Track changes (ID, title, artist, length, album), play state changes, player actions from the UI, Play requests, each queue read (items, which plays, where autoplay starts, source, chips, Related found) |
 | API (`api.rs`) | Config fetched: time, how much of the page was read, cookie count, client version, signed in, visitor ID; config dropped and why. Each request: body, then done with time for the config, reading cookies (count, SAPISID found), server, download and JSON parse, reply size, HTTP status, signed in per the config and per YouTube's answer; a warning when sign-in cookies were sent but YouTube answered signed out; refused requests with the start of YouTube's answer; parse results (shelves, chips, header; search filters, top result, results) and parse time |
 | UI (`app.js` `dlog`, the `debug_log` command) | Script start, DOMContentLoaded, start-up done; Home/Explore requested, answer time and draw time; failed commands, script errors and unhandled rejections |
-| Parser (`music.rs`) | Sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse` and `search` reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
-| Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups (not lyric text) |
+| Parser (`music.rs`) | Comments (count, sorts, comments, more), sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse`, `search` and comments reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
+| Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups: each source's result, score and the choice (not lyric text) |
 
 Release builds have neither: they only print warnings, and the Debug page
 isn't in them at all. CI builds release files only.
@@ -219,7 +263,7 @@ Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 ### Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric matching, music.rs parsing, api.rs config and signing, release picking
+cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, release picking, window size
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```
@@ -266,14 +310,57 @@ in `~/.cache/net.thedoctorttv.ytmusicdesktop/artwork/`. The page bridge is
 
 ### Lyrics
 
-*Not shown in 2.0 milestone 1: lyrics move to the side panel in milestone 5.*
-The lookups below are unchanged. In the Lyrics tab, pick a source: Auto (default), LRCLIB, SimpMusic, KuGou,
-Lyrics.ovh, Genius, or YouTube Music. Timestamps come from LRCLIB, SimpMusic,
-or KuGou and are only used if at least 60% of lines match. Click a timed line
-to seek. The sync animation can be turned off in the panel.
+The Now playing view's Lyrics tab. There's no source to choose: small text
+under the tabs names where the lyrics came from (the name links to the
+provider's site; LastWave asks for that credit).
 
-Lookups send track info to the chosen services; no account cookies are sent.
-Code: `js/lyrics.js` (panel) and `src/lyrics.rs` (providers).
+**Sources**, all free for other apps to use:
+
+| Source | Gives | How it's asked |
+|---|---|---|
+| [LRCLIB](https://lrclib.net) | synced (LRC), some word-level | `/api/get` by title, artist and length; `/api/search` when there's no exact match |
+| [LastWave Lyrics](https://clashgram.org) | synced, line or word | `/v1/lyrics` by title, artist and length |
+| YouTube Music | plain text (from LyricFind) | the song's Lyrics tab (`next` → `MPLYt_…` → `browse`), through `api.rs` |
+
+Both outside services ask apps to identify themselves: requests send
+`YouTube Music Desktop/<version> (<repo URL>)` as the User-Agent.
+
+Not used: SimpMusic (its API answers "only available to SimpMusic clients"),
+Genius (lyrics only by reading its web pages, which its terms don't allow),
+KuGou (private endpoints of a commercial service), Lyrics.ovh (plain text
+taken from other sites; its API docs are gone), Musixmatch (full lyrics need
+a paid license), and bundles of those (Lrcmux, Lyrica).
+
+**Choosing** (`lyrics.rs`): all three are asked at once (10 s each at most),
+then each synced candidate is scored:
+
+- length: more than 15 s off the song, or a timestamp past its end, is
+  another version and is out; closer scores higher;
+- synced over plain, word-synced a little more;
+- title and artist matching the song;
+- agreement with the other sources: lines in common, in order (longest
+  common subsequence), with YouTube Music's text as a reference when it's
+  there. A candidate that agrees with none of the others is out.
+
+The best of LRCLIB and LastWave is shown; YouTube Music only when neither
+has the song; otherwise "No lyrics available". A leading credit line some
+sources add ("Song (Radio Edit) - Artist") is dropped. Comparing a few
+dozen lines takes no noticeable time; the wait is the network.
+
+**When:** only while the Lyrics tab is open, once the song's length is known
+(or two seconds in). Results are kept for the last 40 songs. The title and
+artist come from the same player data as the video ID, so they never
+describe the previous song; upload labels and a repeated artist credit are
+stripped from the title first.
+
+**Showing:** synced lyrics light up line by line and keep the current line
+in the middle (scrolling yourself pauses that for 3 seconds); clicking a
+line seeks there. The position comes every 500 ms and is counted on from
+the clock in between, so the highlight moves on time. Plain lyrics are
+selectable text.
+
+Lookups send the song's title, artist and length to LRCLIB and LastWave; no
+account cookies go to them. Code: `src/lyrics.rs`; the tab is in `ui/app.js`.
 
 ### Discord Rich Presence
 

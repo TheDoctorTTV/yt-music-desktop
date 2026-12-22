@@ -22,7 +22,7 @@ of sight.
            ├─► mpris.rs    media controls (Linux)
            ├─► smtc.rs     media controls (Windows)
            ├─► discord.rs  Rich Presence
-           └─► lyrics.rs   lyrics → the lyrics sidebar
+           └─► lyrics.rs   LRCLIB, LastWave, YouTube Music → the Lyrics tab
 
 ┌─ Sign-in window (only when signed out) ─┐
 │ accounts.google.com, nothing else        │
@@ -104,7 +104,7 @@ Based on the smarthome app (newer) plus the design template
 │              │ └────────────────────────────────────┘ │ Queue         │
 │ ▌Home        │ Shelf title                       ‹ ›  │ (always       │
 │  Explore     │ [cover] [cover] [cover] [cover]        │  opposite the │
-│              │                                        │  main sidebar,│
+│  History     │                                        │  main sidebar,│
 │  Settings    │ Shelf title …                          │  can be       │
 │  About       │                                        │  closed)      │
 │  (Debug)     │                                        │               │
@@ -170,12 +170,13 @@ reusing them.
 | Home | Recommendation shelves | ✅ |
 | Explore | New releases, charts, moods & genres | ✅ |
 | Search | ✅ Search box in a header at the top of every page (as YouTube Music), not a sidebar page; suggestions while typing; results in the view page with filter chips and a top result | ✅ written |
-| Settings | SmartHome app layout (animated collapsible cards): Theme; General with sidebar side (left/right) and Discord Rich Presence; lyrics source + sync animation | ✅ |
+| Settings | SmartHome app layout (animated collapsible cards): Theme; General with sidebar side (left/right) and Discord Rich Presence. ✅ No lyrics source setting: the app picks the best source and names it in the Lyrics tab | ✅ |
 | About | Version, links, update status (template layout) | ✅ |
 | Album / playlist | Cover, title, track list, Play button | ✅ |
 | Artist | Artist's songs, albums, singles; opened by clicking an artist name | ✅ |
-| Now playing | Big cover; tabs: Up next (queue, chips, click to play), Lyrics, Comments, Related | ✅ |
+| Now playing | Big cover; tabs: Up next (queue, chips, click to play), Lyrics (best of LRCLIB / LastWave, YouTube Music as fallback, source named above them), Comments (from the API), Related | ✅ written |
 | Debug | Console (live log, including system info) and engine controls | ✅ debug builds only |
+| History | ✅ Sidebar page (under Explore): what you played, by day; signed out, a Sign in button. Replaces Speed dial's History button | ✅ written |
 | Library | Playlists, albums, artists, liked songs | Later (after 2.0.0) |
 
 ✅ **Clicking a shelf item:** clicking its title or artwork opens its page;
@@ -207,7 +208,7 @@ don't contain the Debug page at all.
 ## What carries over from 1.x / the Tauri port
 
 - `discord.rs`, `mpris.rs`: unchanged; they read the engine's player state.
-- `lyrics.rs`: unchanged lookups; results go to the lyrics sidebar instead of
+- `lyrics.rs`: rewritten for 2.0 (free sources only, compared and the best shown); results go to the Lyrics tab instead of
   the injected panel.
 - `player.js`: still the engine's state poll.
 - Build scripts, workflow, packaging: unchanged.
@@ -234,8 +235,8 @@ page is never visible).
    for testing.*
 4. **Player extras:** *Written early, before Search:* the new player bar
    (like/dislike, volume, repeat, shuffle, ⌃) and the Now playing view with
-   Up next and Related. Still to do: the Lyrics tab (next), the Comments
-   tab, Windows SMTC (`smtc.rs`).
+   Up next and Related. *Lyrics and Comments tabs written; waiting for
+   testing.* Still to do: Windows SMTC (`smtc.rs`).
 5. **Lyrics in the Now playing view, Settings (incl. sidebar side), About.**
    Debug builds and the Debug page start in milestone 1 and grow with each
    step, so problems are visible from the beginning.

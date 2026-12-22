@@ -29,9 +29,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # SAPISIDHASH for signed-in API requests (api.rs).
 sha1_smol = "1"
 regex = "1"
+# Lyrics (lyrics.rs): comparing titles and lines.
 unicode-normalization = "0.1"
-base64 = "0.22"
-html-escape = "0.2"
 
 # MPRIS media controls and their artwork cache (mpris.rs). Windows gets its
 # media controls from WebView2 itself.

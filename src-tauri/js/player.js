@@ -7,9 +7,6 @@
   const thumbs = [...(meta?.artwork || [])].sort((a,b) =>
     (parseInt(b.sizes) || 0) - (parseInt(a.sizes) || 0)).map(x => x.src);
   const cover = document.querySelector('ytmusic-player-bar img');
-  const lyricsTab = document.querySelector(
-    'ytmusic-tab-renderer[page-type="MUSIC_PAGE_TYPE_TRACK_LYRICS"], ' +
-    '#tab-renderer[page-type="MUSIC_PAGE_TYPE_TRACK_LYRICS"]');
   let discordEnabled = false;
   try { discordEnabled = localStorage.getItem('ytmd-discord-rpc') === 'on'; } catch {}
   if (cover?.src) thumbs.push(cover.src);
@@ -72,9 +69,6 @@
     volume: video?.volume ?? 1, available: !!video && !!id,
     seeking: !!video?.seeking,
     discordEnabled,
-    lyricsSource: document.querySelector('#ytmd-lyrics-source')?.value || 'auto',
-    lyricsOpen: !!lyricsTab?.getClientRects?.().length ||
-      !!document.querySelector('#ytmd-standalone-panel[data-open]'),
     signedIn: globalThis.ytcfg?.get?.('LOGGED_IN') === true,
     // Until ytcfg is filled in, LOGGED_IN is missing and signedIn means nothing.
     signInKnown: typeof globalThis.ytcfg?.get?.('LOGGED_IN') === 'boolean',

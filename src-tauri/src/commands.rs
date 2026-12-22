@@ -40,7 +40,16 @@ pub fn engine_status(hub: State<'_, Arc<Hub>>) -> EngineStatus {
 /// play, pause, toggle, next, previous, seek (seconds), volume (0..1).
 #[tauri::command]
 pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f64>) -> Result<(), String> {
-    player::action(&hub.engine, &action, value)
+    player::action(&hub.engine, &action, value)?;
+    if action == "dismiss" {
+        hub.dismiss();
+    }
+    if action == "volume" {
+        if let Some(volume) = value {
+            hub.set_volume(volume);
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ music (api.rs, music.rs)
@@ -153,6 +162,51 @@ pub async fn search_suggestions(api: State<'_, Arc<Api>>, input: String) -> Resu
     Ok(music::suggestions(&data))
 }
 
+/// The Lyrics tab opened (true) or closed: lookups only run while it's
+/// open. Returns what it shows now; changes come as "lyrics" events.
+#[tauri::command]
+pub fn lyrics_panel(hub: State<'_, Arc<Hub>>, open: bool) -> crate::lyrics::LyricsView {
+    hub.lyrics.set_open(open);
+    hub.lyrics.current()
+}
+
+/// The Comments tab for a song: the first page, with the count and the
+/// Top/Newest choice. The song's `next` reply names the token that loads it.
+#[tauri::command]
+pub async fn comments(app: AppHandle, api: State<'_, Arc<Api>>, video_id: String) -> Result<music::Comments, String> {
+    if !music::valid_id(&video_id) {
+        return Err("Not a video ID".into());
+    }
+    let next = api.call("next", json!({ "videoId": video_id })).await?;
+    let Some(token) = music::watch_tabs(&next).comments else {
+        crate::debug!("Comments: no Comments tab for {video_id}");
+        return Ok(music::Comments::default());
+    };
+    let data = api.call("next", json!({ "continuation": token })).await?;
+    crate::diag::save_reply(&app, "comments", &data);
+    let page = music::comments(&data);
+    crate::debug!(
+        "Parsed comments for {video_id}: {} comments, count \"{}\", {} sorts, more {}",
+        page.comments.len(),
+        page.count,
+        page.sorts.len(),
+        page.continuation.is_some()
+    );
+    Ok(page)
+}
+
+/// More comments, another sort (Top/Newest) or a comment's replies: all
+/// are tokens from an earlier comments reply.
+#[tauri::command]
+pub async fn comments_more(app: AppHandle, api: State<'_, Arc<Api>>, continuation: String) -> Result<music::Comments, String> {
+    if !music::valid_id(&continuation) {
+        return Err("Not a continuation token".into());
+    }
+    let data = api.call("next", json!({ "continuation": continuation })).await?;
+    crate::diag::save_reply(&app, "comments-continuation", &data);
+    Ok(music::comments(&data))
+}
+
 /// The engine's queue, for the Now playing view's Up next tab. Changes
 /// arrive as the "queue" event.
 #[tauri::command]
@@ -173,6 +227,9 @@ pub fn get_settings(store: State<'_, Store>) -> Settings {
 
 #[tauri::command]
 pub fn set_settings(store: State<'_, Store>, hub: State<'_, Arc<Hub>>, settings: Settings) -> Result<Settings, String> {
+    // The volume is the player's (Hub::keep_volume saves it); the UI's copy
+    // may be old.
+    let settings = Settings { volume: store.get().volume, ..settings };
     let saved = store.set(settings)?;
     hub.set_discord(saved.discord);
     Ok(saved)
