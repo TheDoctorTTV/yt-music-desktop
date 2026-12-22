@@ -7,11 +7,15 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+## [2.0.0-beta4] - 2026-12-22
+
 ### Added
 - A `.deb` for Ubuntu 24.04+ and Debian 13+, and an `.rpm` for Fedora. They
   use the system's libraries, so they're about 4 MB.
 - apt and dnf repositories, next to the pacman one, so the app updates with
-  the rest of the system there too. How to add them is in the README.
+  the rest of the system there too. To add the one for your system, with
+  pre-releases:
+  `curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s beta`
 - A license: GPL-3.0.
 
 ### Changed
@@ -261,7 +265,8 @@ First stable Qt release. This is the cumulative release changelog from the
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
 
-[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta3...HEAD
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta4...HEAD
+[2.0.0-beta4]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta4
 [2.0.0-beta3]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta3
 [2.0.0-beta2]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta2
 [2.0.0-beta1]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta1
