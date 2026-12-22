@@ -70,6 +70,10 @@
     duration: Number.isFinite(video?.duration) ? video.duration : 0,
     volume: video?.volume ?? 1, available: !!video && !!id,
     seeking: !!video?.seeking,
+    // Meant to play but waiting for data (the start of a song, a slow
+    // network): the UI shows a loading ring. YouTube's state 3 is buffering.
+    buffering: (!!video && !video.paused && !video.ended && video.readyState < 3) ||
+      player?.getPlayerState?.() === 3,
     discordEnabled,
     signedIn: globalThis.ytcfg?.get?.('LOGGED_IN') === true,
     // Until ytcfg is filled in, LOGGED_IN is missing and signedIn means nothing.
@@ -83,6 +87,10 @@
     // whatever video plays anyway.
     audioOnly: appState?.player?.audioOnly === true,
     contentMode: queueState?.playbackContentMode || '',
+    // The playing item has a song version beside its video (its queue
+    // entry is a wrapper holding both): only then can Song mode switch to it.
+    hasSongVersion: !!document.querySelector('ytmusic-player-queue-item[selected]')
+      ?.closest('ytmusic-playlist-panel-video-wrapper-renderer'),
     quality: player?.getPlaybackQuality?.() || '',
     // An ad is playing: YouTube's player marks itself while it does.
     ad: !!player?.classList?.contains('ad-showing')

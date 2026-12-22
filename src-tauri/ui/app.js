@@ -58,6 +58,7 @@ const ICONS = {
   ban: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M5.7 5.7l12.6 12.6"/>',
   "user-plus": '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M16 19h6"/><path d="M19 16v6"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4"/>',
   check: '<path d="M5 12l5 5l10 -10"/>',
+  folder: '<path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/>',
   heart: '<path d="M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572"/>',
   "circle-check": '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/>',
   message: '<path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"/>',
@@ -161,6 +162,10 @@ function applySettings() {
   $("#set-sidebar").value = settings.sidebar;
   $("#set-discord").checked = settings.discord;
   $("#set-prerelease").checked = !!settings.updatePrerelease;
+  $("#set-reduce-motion").checked = !!settings.reduceMotion;
+  $("#set-reduce-transparency").checked = !!settings.reduceTransparency;
+  document.body.classList.toggle("reduce-motion", reduceMotion());
+  document.body.classList.toggle("reduce-transparency", !!settings.reduceTransparency);
   requestAnimationFrame(() => placeIndicator(false));
 }
 
@@ -199,12 +204,19 @@ function wireSettings() {
   $$(".select-wrap select").forEach(enhanceSelect);
   $("#set-sidebar").addEventListener("change", (e) => saveSettings({ sidebar: e.target.value }));
   $("#set-discord").addEventListener("change", (e) => saveSettings({ discord: e.target.checked }));
+  $("#set-reduce-motion").addEventListener("change", (e) => saveSettings({ reduceMotion: e.target.checked }));
+  $("#set-reduce-transparency").addEventListener("change", (e) => saveSettings({ reduceTransparency: e.target.checked }));
+  systemReduceMotion.addEventListener("change", applySettings);
 }
 
 /* ================================================================ settings cards
    The Settings page layout, cards, dropdowns and their animations come
    from the SmartHome app (smartplugs/ui/app.js), kept the same on purpose. */
-const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* Reduce motion: the Accessibility setting, or the system's own preference.
+   When on, animations become plain fades (motion(), swapIcon, the dialogs
+   and the Now playing view here; body.reduce-motion in style.css). */
+const systemReduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const reduceMotion = () => !!settings.reduceMotion || systemReduceMotion.matches;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* Makes a <details> open and close with an animation. A <details> on its own
@@ -733,7 +745,15 @@ async function checkMore() {
   if (!more || more.busy || main.scrollTop + main.clientHeight < main.scrollHeight - 600) return;
   more.busy = true;
   const current = more;
-  try { await current.load(); } catch (e) { console.warn("browse_more", e); }
+  try {
+    await current.load();
+  } catch (e) {
+    // A refused continuation won't work on a second try: stop loading more
+    // here instead of asking again and again.
+    dlog(`loading more failed, stopping: ${e}`, "WARN");
+    if (more === current) more = null;
+    return;
+  }
   current.busy = false;
   if (more === current) setTimeout(checkMore, 50); // still at the bottom: keep going
 }
@@ -1101,6 +1121,100 @@ function engineChanged(previous) {
 }
 
 /* ================================================================ player bar */
+/* ------------------------------------------------ play and pause
+   The engine says it's playing or paused every 500 ms, so the play button
+   used to change up to half a second after the click. Now a click (the
+   button, Space, the big cover, the current Up next row) changes it at once
+   and remembers what it asked for; engine answers that still show the old
+   state are ignored for up to 1.5 s, until the new one arrives. */
+let expected = null; // { status, until }
+
+function togglePlay() {
+  if (!player?.available) return;
+  const shown = expected ? expected.status : player.status;
+  const next = shown === "Playing" ? "Paused" : "Playing";
+  expected = { status: next, until: performance.now() + 1500 };
+  showPlayState(next, false);
+  if (next === "Playing") startLoading(); else { loadingSince = 0; showLoading({ ...player, buffering: false }, false); }
+  call("player_command", { action: "toggle" });
+}
+
+/* Next shows the next song in the player bar at once, from the queue the
+   app already has, instead of after the engine has loaded it (half a second
+   to a second). The engine's own report replaces it as soon as it comes;
+   if none comes within 4 s, the bar goes back to what's really playing. */
+let upcoming = null; // { id, until }
+
+function showUpcoming(item) {
+  if (!item?.title) return;
+  upcoming = { id: item.play?.videoId || "", until: performance.now() + 4000 };
+  motion($(".np-text"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+    { duration: 320, easing: EASE });
+  motion($("#np-art"), [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "none" }],
+    { duration: 320, easing: EASE });
+  $("#np-title").textContent = item.title;
+  const npArtist = $("#np-artist");
+  npArtist.dataset.key = ""; // drawn again from the engine's report
+  npArtist.textContent = (item.subtitle || []).map((r) => r.text).join("");
+  if (item.thumbnail) {
+    showArtwork($("#np-art"), item.thumbnail);
+    showArtwork($("#now-cover"), item.thumbnail);
+  }
+  cover.key = ""; // the engine's artwork is looked up again when it reports
+}
+
+/* Loading: a ring turns around the play button and in the middle of the big
+   cover while a song is on its way: the engine says it's buffering, or
+   next/previous/play was just pressed and the song hasn't started moving
+   yet (up to 10 s). It shows only after 250 ms, so quick starts don't flash. */
+let loadingSince = 0; // performance.now() of a skip or play click, 0 when none
+let loadingTimer = 0;
+
+function startLoading() {
+  loadingSince = performance.now();
+  if (player) showLoading(player, false);
+}
+
+function showLoading(s, songChanged) {
+  const waited = loadingSince && performance.now() - loadingSince < 10000;
+  // A song that's playing and moving has arrived.
+  if (loadingSince && s.status === "Playing" && !s.buffering && s.position > 0.3 && !songChanged) loadingSince = 0;
+  const loading = !!s.available && (s.buffering || (waited && loadingSince > 0));
+  clearTimeout(loadingTimer);
+  const apply = () => {
+    $("#btn-play").classList.toggle("loading", loading);
+    $("#now-cover").classList.toggle("loading", loading);
+  };
+  if (loading && !$("#btn-play").classList.contains("loading")) loadingTimer = setTimeout(apply, 250);
+  else apply();
+}
+
+/** The play button, the current Up next row and the big cover, for a status. */
+function showPlayState(status, quiet) {
+  const playing = status === "Playing";
+  const play = $("#btn-play");
+  swapIcon(play, playing ? "pause" : "play");
+  play.title = playing ? "Pause" : "Play";
+  if (showPlayState.status === status) return;
+  const was = showPlayState.status;
+  showPlayState.status = status;
+  const icon = $(".q-row.current .q-icon");
+  if (icon) drawIcon(icon, playing ? "pause" : "play");
+  // The big cover: it settles back a little while paused, and a play or
+  // pause sign pops up in its middle and fades, as on a video.
+  const cover = $("#now-cover");
+  cover.classList.toggle("paused", !playing);
+  if (was !== undefined && !quiet && nowOpen()) {
+    const flash = $("#now-flash");
+    drawIcon(flash, playing ? "play" : "pause");
+    motion(flash, [
+      { opacity: 0, transform: "translate(-50%, -50%) scale(.6)" },
+      { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.3 },
+      { opacity: 0, transform: "translate(-50%, -50%) scale(1.25)" },
+    ], { duration: 650, easing: "ease-out" });
+  }
+}
+
 /** The speaker shows the level: muted (✕), one wave below half, two from
     half up. The waves grow and fade (CSS on data-level) instead of the
     icon being swapped. */
@@ -1120,23 +1234,39 @@ function drawVolumeIcon(volume) {
    of it is off with the system's "reduce motion". */
 const EASE = "cubic-bezier(.2,.9,.25,1)";
 const SPRING = "cubic-bezier(.3,1.6,.5,1)";
-/** el.animate, unless the system asks for less motion. */
-const motion = (el, frames, options) => (el && !reduceMotion() ? el.animate(frames, options) : null);
+/** el.animate. With reduce motion, only its fade: the opacity of each
+    frame, short and plain (an animation that doesn't fade isn't run). */
+function motion(el, frames, options = {}) {
+  if (!el) return null;
+  if (!reduceMotion()) return el.animate(frames, options);
+  if (!frames.some((f) => "opacity" in f)) return null;
+  const fades = frames.map((f) => ("offset" in f ? { opacity: f.opacity ?? 1, offset: f.offset } : { opacity: f.opacity ?? 1 }));
+  // The same length as the full animation (at least 300 ms), so it can be seen.
+  return el.animate(fades, { duration: Math.max(options.duration ?? 300, 300), easing: "ease", fill: options.fill });
+}
+
+/** A plain fade in or out (dialogs and views with reduce motion). */
+const fade = (el, show, duration = 300) =>
+  el.animate([{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }], { duration, easing: "ease", fill: show ? "none" : "forwards" });
 
 /** Changes a button's icon with a cross-fade: the old one shrinks away
     while the new one grows in, in the same spot. `turn` adds a quarter turn. */
 function swapIcon(el, name, turn = 0) {
   if (el.dataset.icon === name) return;
   const old = el.querySelector("svg");
-  if (!old || reduceMotion()) { drawIcon(el, name); return; }
+  if (!old) { drawIcon(el, name); return; }
   el.dataset.icon = name;
   el.insertAdjacentHTML("beforeend", svg(name));
   const fresh = el.lastElementChild;
   old.style.gridArea = fresh.style.gridArea = "1 / 1";
-  old.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `scale(.4) rotate(${turn}deg)` }],
+  // Reduce motion: the same cross-fade, without growing or turning.
+  const still = reduceMotion();
+  const away = still ? "none" : `scale(.4) rotate(${turn}deg)`;
+  const from = still ? "none" : `scale(.4) rotate(${-turn}deg)`;
+  old.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: away }],
     { duration: 160, easing: "ease-in", fill: "forwards" }).onfinish = () => old.remove();
-  fresh.animate([{ opacity: 0, transform: `scale(.4) rotate(${-turn}deg)` }, { opacity: 1, transform: "none" }],
-    { duration: 280, easing: SPRING });
+  fresh.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }],
+    { duration: still ? 300 : 280, easing: still ? "ease" : SPRING });
 }
 
 /** A switch turned on: a quick grow and tilt. */
@@ -1162,18 +1292,23 @@ function renderPlayer(s) {
     renderAccount();
   }
   const has = !!s.id;
+  // Next was pressed and the next song is already shown (showUpcoming):
+  // keep it until the engine reports a new song, without sliding it in twice.
+  const announced = upcoming && songChanged && s.id === upcoming.id;
+  if (upcoming && (songChanged || performance.now() > upcoming.until)) upcoming = null;
+  const holding = !!upcoming;
   // A new song (or none): its title and cover slide in.
-  if (songChanged) {
+  if (songChanged && !announced) {
     motion($(".np-text"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
       { duration: 320, easing: EASE });
     motion($("#np-art"), [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "none" }],
       { duration: 320, easing: EASE });
   }
-  $("#np-title").textContent = has ? s.title || "Unknown title" : "Nothing playing";
+  if (!holding) $("#np-title").textContent = has ? s.title || "Unknown title" : "Nothing playing";
   // Artist and album names open their pages, when the engine knows them.
   const byline = has ? JSON.stringify([s.artist, s.links]) : "";
   const npArtist = $("#np-artist");
-  if (npArtist.dataset.key !== byline) {
+  if (!holding && npArtist.dataset.key !== byline) {
     npArtist.dataset.key = byline;
     const links = has ? s.links || [] : [];
     npArtist.replaceChildren(...(links.length
@@ -1182,13 +1317,7 @@ function renderPlayer(s) {
   }
   if (markPlaying.last !== s.id) { markPlaying.last = s.id; markPlaying(); }
 
-  const art = $("#np-art");
-  const cover = has ? (s.artwork || [])[0] : "";
-  if (cover !== art.dataset.src) {
-    art.dataset.src = cover || "";
-    art.style.backgroundImage = cover ? `url("${cover.replace(/"/g, "%22")}")` : "";
-    art.classList.toggle("has-art", !!cover);
-  }
+  if (!holding) resolveArtwork(s);
 
   // Like/dislike: only for a song, signed in (YouTube Music asks to sign in otherwise).
   $("#np-like").hidden = !(has && engine.signedIn === true);
@@ -1227,16 +1356,11 @@ function renderPlayer(s) {
   if (!$("#volume").matches(":active")) drawVolumeIcon(s.volume ?? 1);
 
   renderNowCover();
-  if (renderPlayer.status !== s.status) {
-    renderPlayer.status = s.status;
-    const icon = $(".q-row.current .q-icon");
-    if (icon) drawIcon(icon, s.status === "Playing" ? "pause" : "play");
-  }
-
-  const playing = s.status === "Playing";
-  const play = $("#btn-play");
-  swapIcon(play, playing ? "pause" : "play");
-  play.title = playing ? "Pause" : "Play";
+  // Until the engine reports the state a click asked for, the button keeps
+  // showing what was clicked (expectedStatus), so it doesn't flip back.
+  if (expected && (s.status === expected.status || performance.now() > expected.until || songChanged)) expected = null;
+  showPlayState(expected ? expected.status : s.status, songChanged);
+  showLoading(s, songChanged);
   ["#btn-play", "#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = !s.available; });
   // Ads are played, not skipped (as in YouTube Music without Premium): the
   // bar says "Ad", and seeking and skipping are off until it's over.
@@ -1262,7 +1386,7 @@ function renderPlayer(s) {
 }
 
 function wirePlayer() {
-  $("#btn-play").addEventListener("click", () => call("player_command", { action: "toggle" }));
+  $("#btn-play").addEventListener("click", togglePlay);
   $("#btn-dismiss").addEventListener("click", (e) => {
     motion(e.currentTarget.querySelector("svg"), [{ transform: "none" }, { transform: "rotate(90deg) scale(.7)" }, { transform: "none" }],
       { duration: 360, easing: EASE });
@@ -1290,16 +1414,19 @@ function wirePlayer() {
     nowOpen() ? closeNow() : openNow();
   });
   // Clicking the big cover in the Now playing view plays or pauses.
-  $("#now-cover").addEventListener("click", () => {
-    if (player?.available) call("player_command", { action: "toggle" });
-  });
+  $("#now-cover").addEventListener("click", togglePlay);
   $("#now-tabs").addEventListener("click", (e) => {
     const tab = e.target.closest("[data-tab]");
     if (tab) showNowTab(tab.dataset.tab);
   });
   window.addEventListener("resize", () => placeNowInd(false));
-  $("#btn-prev").addEventListener("click", (e) => { nudge(e.currentTarget, -4); call("player_command", { action: "previous" }); });
-  $("#btn-next").addEventListener("click", (e) => { nudge(e.currentTarget, 4); call("player_command", { action: "next" }); });
+  $("#btn-prev").addEventListener("click", (e) => { nudge(e.currentTarget, -4); startLoading(); call("player_command", { action: "previous" }); });
+  $("#btn-next").addEventListener("click", (e) => {
+    nudge(e.currentTarget, 4);
+    startLoading();
+    if (!player?.ad) showUpcoming(queue.items?.[(queue.current ?? -1) + 1]);
+    call("player_command", { action: "next" });
+  });
 
   // Seek: follow the drag locally, send once on release.
   const seek = $("#seek");
@@ -1347,7 +1474,7 @@ function wirePlayer() {
       closeNow();
     } else if (e.code === "Space" && !typing && !onButton) {
       e.preventDefault();
-      if (player?.available) call("player_command", { action: "toggle" });
+      togglePlay();
     } else if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "q") {
       e.preventDefault();
       call("quit");
@@ -1592,7 +1719,7 @@ function morphOpen(modal, sel) {
   stopMorph(modal);
   modal._morphSel = sel;
   modal.hidden = false;
-  if (reduceMotion()) return;
+  if (reduceMotion()) { fade(modal, true); return; }
   const card = $(".modal-card", modal);
   const ccs = getComputedStyle(card);
   const src = morphSource(sel);
@@ -1623,7 +1750,8 @@ function morphClose(modal) {
   const sel = stopMorph(modal) ?? modal._morphSel;
   modal._morphSel = null;
   const finish = () => { modal.hidden = true; setMorphHidden(null); stopMorph(modal); };
-  if (modal.hidden || reduceMotion()) { finish(); return; }
+  if (modal.hidden) { finish(); return; }
+  if (reduceMotion()) { const f = fade(modal, false, 250); modal._morph = { anims: [f], ghost: null, sel }; f.onfinish = finish; return; }
   const card = $(".modal-card", modal);
   const ccs = getComputedStyle(card);
   const dst = morphSource(sel);
@@ -1932,7 +2060,8 @@ function openNow() {
   renderNowCover();
   showNowTab(nowTab);
   $(".q-row.current")?.scrollIntoView({ block: "center" });
-  if (!reduceMotion()) {
+  if (reduceMotion()) fade(now, true);
+  else {
     now.animate([{ opacity: 0, transform: "translateY(28px)" }, { opacity: 1, transform: "none" }],
       { duration: 280, easing: "cubic-bezier(.2,.9,.25,1)" });
   }
@@ -1944,19 +2073,63 @@ function closeNow() {
   $("#btn-expand").classList.remove("open");
   $("#btn-expand").title = "Open the player";
   setLyricsOpen(false);
-  if (reduceMotion()) { now.hidden = true; return; }
-  now._closing = now.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(28px)" }],
-    { duration: 180, easing: "ease-in" });
-  now._closing.onfinish = () => { now.hidden = true; now._closing = null; };
+  now._closing = reduceMotion()
+    ? fade(now, false, 250)
+    : now.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(28px)" }],
+      { duration: 180, easing: "ease-in" });
+  // Once hidden, the fade is cancelled: a finished fade-out that holds its
+  // last frame (opacity 0) would otherwise keep the view invisible the next
+  // time it opens (it stayed "open" but unseen).
+  now._closing.onfinish = () => { now.hidden = true; now._closing?.cancel(); now._closing = null; };
+}
+
+/* The song's cover. js/player.js lists every picture it can find, best
+   first: YouTube Music's own artwork, then guesses from the video ID
+   (maxresdefault, which many videos don't have, then hqdefault, which they
+   all do). The first one that actually loads is used, in the player bar and
+   the Now playing view. Missing ones fail to load, or come back as
+   YouTube's 120×90 grey placeholder: both are skipped. */
+let cover = { key: "", src: "" };
+const artTried = new Map(); // url -> true (loads) / false (doesn't)
+
+function loadsAsArtwork(url) {
+  if (artTried.has(url)) return Promise.resolve(artTried.get(url));
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => { const ok = img.naturalWidth > 120; artTried.set(url, ok); resolve(ok); };
+    img.onerror = () => { artTried.set(url, false); resolve(false); };
+    img.src = url;
+  });
+}
+
+async function resolveArtwork(s) {
+  const list = s.id ? s.artwork || [] : [];
+  const key = `${s.id}|${list.join(" ")}`;
+  if (key === cover.key) return;
+  cover.key = key;
+  let src = "";
+  for (const url of list) {
+    if (await loadsAsArtwork(url)) { src = url; break; }
+    if (cover.key !== key) return; // another song meanwhile
+  }
+  if (cover.key !== key) return;
+  // Nothing loaded: keep showing the last good picture of this same song.
+  if (!src && cover.id === s.id && cover.src) return;
+  cover.src = src;
+  cover.id = s.id;
+  showArtwork($("#np-art"), src);
+  renderNowCover();
+}
+
+function showArtwork(el, src) {
+  if (el.dataset.src === src) return;
+  el.dataset.src = src;
+  el.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
+  el.classList.toggle("has-art", !!src);
 }
 
 function renderNowCover() {
-  const cover = $("#now-cover");
-  const src = player?.id ? (player.artwork || [])[0] || "" : "";
-  if (cover.dataset.src === src) return;
-  cover.dataset.src = src;
-  cover.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
-  cover.classList.toggle("has-art", !!src);
+  showArtwork($("#now-cover"), player?.id ? cover.src : "");
 }
 
 /** The white line under the chosen tab slides to it. */
@@ -2021,7 +2194,7 @@ function qRow(item, i) {
   const current = i === queue.current;
   return h("div", {
     class: `q-row${current ? " current" : ""}`,
-    onclick: () => call("player_command", current ? { action: "toggle" } : { action: "queue_play", value: i }),
+    onclick: () => (current ? togglePlay() : call("player_command", { action: "queue_play", value: i })),
   },
   h("div", { class: "q-thumb" }, picture(item.thumbnail, "music"),
     h("span", { class: "q-icon", icon: current && player?.status === "Playing" ? "pause" : "play" })),
@@ -2309,8 +2482,46 @@ function appendConsole(lines) {
   if ($("#console-follow").checked) box.scrollTop = box.scrollHeight;
 }
 
+/** The Debug page's Performance card: totals, the GPU, and each process. */
+function renderPerf(p) {
+  const n = (v, digits = 0) => (v === null || v === undefined ? "—" : v.toFixed(digits));
+  const tile = (label, value, sub) => h("div", { class: "perf-tile" },
+    h("div", { class: "perf-label" }, label), h("div", { class: "perf-value" }, value), sub ? h("div", { class: "perf-sub" }, sub) : null);
+  const g = p.gpu;
+  const tiles = h("div", { class: "perf-tiles" },
+    tile("CPU", `${n(p.cpu, 1)}%`, "of one core"),
+    tile("Memory", `${n(p.ramMb)} MB`, `system ${n(p.sysFreeMb / 1024, 1)} of ${n(p.sysTotalMb / 1024, 1)} GB free`),
+    tile("Video memory", p.vramMb === null || p.vramMb === undefined ? "—" : `${n(p.vramMb)} MB`, g ? `GPU ${n(g.busy)}% busy` : "no GPU numbers"),
+    tile("Disk", `${n(p.readKbs)} / ${n(p.writeKbs)}`, "KB/s read / write"),
+    tile("Threads", String(p.threads), `up ${Math.floor(p.uptime / 60)} min`));
+  const rows = p.procs.map((x) => h("tr", {},
+    h("td", {}, x.name), h("td", {}, String(x.pid)), h("td", {}, `${n(x.cpu, 1)}%`), h("td", {}, `${n(x.ramMb)} MB`),
+    h("td", {}, x.vramMb === null || x.vramMb === undefined ? "—" : `${n(x.vramMb)} MB`),
+    h("td", {}, `${n(x.readKbs)} / ${n(x.writeKbs)}`), h("td", {}, String(x.threads))));
+  const table = h("table", { class: "perf-table" },
+    h("thead", {}, h("tr", {}, ...["Process", "PID", "CPU", "Memory", "Video memory", "Disk KB/s", "Threads"].map((t) => h("th", {}, t)))),
+    h("tbody", {}, rows));
+  const gpu = g ? h("p", { class: "perf-gpu" }, `${g.name || "GPU"}: ${n(g.busy)}% busy, ${n((g.usedMb || 0) / 1024, 1)} of ${n((g.totalMb || 0) / 1024, 1)} GB used by all apps`) : null;
+  $("#perf").replaceChildren(tiles, gpu, table);
+}
+
+/** The Debug page's log file switch: on, every line also goes to a file. */
+async function showLogFile() {
+  $("#set-save-log").checked = !!settings.saveLog;
+  const path = await invoke("debug_log_file").catch(() => null);
+  $("#log-path").textContent = path || "";
+  $("#log-path").title = path || "";
+}
+
 async function setupDebug() {
   $('.nav-item[data-page="debug"]').hidden = false;
+  showLogFile();
+  $("#set-save-log").addEventListener("change", async (e) => {
+    await saveSettings({ saveLog: e.target.checked });
+    showLogFile();
+  });
+  $("#open-logs").addEventListener("click", () => call("debug_open_logs"));
+  await listen("perf", (e) => renderPerf(e.payload));
   appendConsole(await invoke("debug_logs"));
   await listen("log-line", (e) => appendConsole([e.payload]));
   $$("[data-engine]").forEach((b) => b.addEventListener("click", () => call("debug_engine", { action: b.dataset.engine })));

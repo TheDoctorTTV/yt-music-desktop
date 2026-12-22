@@ -141,6 +141,16 @@
               </div>
             </div>
           </details>
+
+          <details class="card" data-card="accessibility">
+            <summary><span>Accessibility</span></summary>
+            <div class="card-body">
+              <div class="checks stack">
+                <label class="check"><input type="checkbox" id="set-reduce-motion"><span></span>Reduce motion</label>
+                <label class="check"><input type="checkbox" id="set-reduce-transparency"><span></span>Reduce transparency</label>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -188,6 +198,17 @@
             <button class="btn secondary" data-engine="show">Show engine window</button>
             <button class="btn secondary" data-engine="reload">Reload engine</button>
           </div>
+          <div class="sub">PERFORMANCE</div>
+          <!-- Every 5 s from perf.rs: the app and its web view processes. -->
+          <div class="perf" id="perf"><p class="muted">Waiting for the first sample…</p></div>
+          <div class="sub">LOG FILE</div>
+          <!-- Saves every log line to <cache folder>/logs/, one file per run
+               (the last 10 are kept). Remembered between runs. -->
+          <div class="log-file">
+            <label class="check"><input type="checkbox" id="set-save-log"><span></span>Save the log to a file</label>
+            <span class="log-path" id="log-path"></span>
+            <button class="btn outline small" id="open-logs"><span data-icon="folder"></span>Open log folder</button>
+          </div>
           <div class="sub">CONSOLE</div>
           <div class="console" id="console"></div>
           <div class="actions">
@@ -206,7 +227,7 @@
        sidebar and the page; the player bar stays below it. -->
   <section class="now" id="now" hidden>
     <div class="now-art">
-      <div class="now-cover" id="now-cover"><span data-icon="music"></span></div>
+      <div class="now-cover" id="now-cover"><span data-icon="music"></span><span class="now-flash" id="now-flash" aria-hidden="true"></span><span class="now-loading" aria-hidden="true"><svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="19"/></svg></span></div>
     </div>
     <aside class="now-side">
       <div class="now-tabs" id="now-tabs" role="tablist">

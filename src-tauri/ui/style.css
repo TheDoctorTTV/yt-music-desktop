@@ -401,6 +401,9 @@ main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 40px 40px; }
 
 /* Round check boxes and radio buttons (template style). */
 .checks { display: flex; flex-wrap: wrap; gap: 14px 28px; }
+/* A switch with a line explaining it underneath (Accessibility). */
+/* Switches one above the other (Accessibility), with room between them. */
+.checks.stack { flex-direction: column; gap: 14px; }
 .check { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; cursor: pointer; }
 .check input { display: none; }
 .check span {
@@ -625,6 +628,17 @@ select option { background: var(--deep); }
   display: grid; place-items: center; color: var(--faint); cursor: pointer;
 }
 .now-cover [data-icon] svg { width: 64px; height: 64px; }
+/* Play/pause on the big cover: it settles back while paused, and a sign
+   pops in its middle (showPlayState). */
+.now-cover { position: relative; transition: transform .45s cubic-bezier(.2,.9,.25,1), filter .45s ease; }
+.now-cover.paused { transform: scale(.95); filter: brightness(.78); }
+.now-flash {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none;
+  width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(0,0,0,.45); color: #fff; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.now-cover .now-flash svg { width: 44px; height: 44px; fill: currentColor; }
+.now-cover.has-art .now-flash[data-icon] { display: grid; }
 .now-cover.has-art [data-icon] { display: none; }
 .now-side { min-height: 0; display: flex; flex-direction: column; }
 .now-tabs { position: relative; display: flex; border-bottom: 1px solid var(--line); flex: none; }
@@ -779,12 +793,6 @@ a.ly-provider:hover { color: #fff; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { border-color: var(--bad); }
 
-/* Reduce motion: the player bar's changes happen at once. */
-@media (prefers-reduced-motion: reduce) {
-  .ctl, .ctl svg, #btn-mute path, #btn-expand svg, #btn-like svg, #btn-dislike svg,
-  .chip, .search, .search-icon { transition: none !important; }
-  .banner-btn.busy [data-icon] svg { animation: none; }
-}
 
 /* ------------------------------------------------------------ right-click menu
    The same frosted panel as the dropdowns; grows from where you clicked. */
@@ -821,3 +829,89 @@ a.ly-provider:hover { color: #fff; }
 .ctx-item.selected { color: #fff; }
 .ctx-item.selected .ctx-icon { color: var(--accent); }
 .ctx-icon:empty { width: 18px; }
+
+/* Debug page: the log file switch, where it's saved, and Open log folder. */
+.log-file { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.log-path {
+  flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: ui-monospace, "JetBrains Mono", Consolas, monospace; -webkit-user-select: text; user-select: text;
+}
+
+/* ------------------------------------------------------------ loading
+   A ring turns around the play button and in the middle of the big cover
+   while a song is on its way (showLoading in app.js). */
+.ctl.play { position: relative; }
+.ctl.play::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent;
+  border-top-color: color-mix(in srgb, var(--accent) 55%, #fff); opacity: 0; transition: opacity .2s;
+}
+.ctl.play.loading::after { opacity: 1; animation: rot .9s linear infinite; }
+/* On the big cover: the same frosted disc as the play/pause sign, with an
+   arc inside that turns and grows and shrinks as it goes. */
+.now-loading {
+  position: absolute; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none; opacity: 0; transform: scale(.8);
+  background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: 0 6px 24px rgba(0,0,0,.35);
+  transition: opacity .25s ease, transform .35s cubic-bezier(.2,.9,.25,1);
+}
+.now-cover.loading .now-loading { opacity: 1; transform: none; }
+.now-loading svg { width: 46px; height: 46px; }
+.now-loading circle {
+  fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1 120; stroke-dashoffset: 0;
+}
+/* Only while loading: an endless animation keeps the web view redrawing
+   (CPU and video memory) even when it can't be seen. */
+.now-cover.loading .now-loading svg { animation: rot 1.4s linear infinite; }
+.now-cover.loading .now-loading circle { animation: arc 1.4s ease-in-out infinite; }
+@keyframes arc {
+  0% { stroke-dasharray: 1 120; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 80 120; stroke-dashoffset: -20; }
+  100% { stroke-dasharray: 80 120; stroke-dashoffset: -119; }
+}
+
+/* Debug page: Performance (perf.rs every 5 s). */
+.perf-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.perf-tile { background: var(--deep); border-radius: 12px; padding: 10px 14px; }
+.perf-label { font-size: 11px; color: var(--muted); }
+.perf-value { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.perf-sub { font-size: 11px; color: var(--faint); margin-top: 2px; }
+.perf-gpu { font-size: 12px; color: var(--muted); margin: 10px 2px 6px; }
+.perf-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.perf-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.perf-table td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+
+/* ------------------------------------------------------------ accessibility
+   body.reduce-motion (Settings → Accessibility → Reduce motion, or the
+   system's preference): every change is a plain fade. Only opacity and
+   colours transition; nothing slides, grows, turns or bounces, and states
+   that moved things (a pressed button, a paused cover) stay put. Spinners
+   still turn, slowly: they say something is happening. */
+body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after {
+  transition-property: opacity, color, background-color, border-color, fill-opacity, filter !important;
+  transition-duration: .3s !important; transition-timing-function: ease !important;
+}
+body.reduce-motion .page.active, body.reduce-motion .me-menu { animation-name: fade-only; }
+@keyframes fade-only { from { opacity: 0; } to { opacity: 1; } }
+body.reduce-motion .nav-item.pop .ni-icon svg { animation: none; }
+body.reduce-motion .ctl:active, body.reduce-motion .chip:active,
+body.reduce-motion .now-cover.paused, body.reduce-motion .ly-line.synced.active { transform: none; }
+body.reduce-motion .search:focus-within { max-width: 560px; }
+body.reduce-motion .search:focus-within .search-icon { transform: translateY(-50%); }
+body.reduce-motion .cover:hover img { transform: none; }
+body.reduce-motion .now-loading { transform: none; }
+body.reduce-motion .ctl.play.loading::after, body.reduce-motion .banner-btn.busy [data-icon] svg { animation-duration: 2.5s; }
+body.reduce-motion .now-cover.loading .now-loading svg, body.reduce-motion .now-cover.loading .now-loading circle { animation-duration: 3s; }
+
+/* body.reduce-transparency (Settings → Accessibility → Reduce transparency):
+   no blur and no see-through panels. The frosted ones become solid in the
+   theme's colours. */
+body.reduce-transparency *, body.reduce-transparency *::before, body.reduce-transparency *::after {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+body.reduce-transparency .topbar { background: var(--bg); border-bottom: 1px solid var(--line); }
+body.reduce-transparency .search-suggest, body.reduce-transparency .dd-menu,
+body.reduce-transparency .ctx-menu { background: var(--deep); }
+body.reduce-transparency .now-flash, body.reduce-transparency .now-loading { background: var(--deep); }
+body.reduce-transparency .ly-source { background: var(--bg); }
+body.reduce-transparency .modal { background: color-mix(in srgb, var(--deep) 85%, #000); }

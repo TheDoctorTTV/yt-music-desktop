@@ -38,6 +38,9 @@ unicode-normalization = "0.1"
 # Default features (async-io): zbus runs its own executor thread, which also
 # suits tauri-plugin-single-instance's use of zbus. Don't add "tokio".
 zbus = "5"
+# The engine's web view settings (no GPU drawing for the hidden page, app.rs).
+# Same major version and feature as Tauri's own, so no second copy is built.
+webkit2gtk = { version = "3", features = ["v2_40"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.10"
 hex = "0.4"

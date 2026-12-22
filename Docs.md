@@ -116,7 +116,44 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   sign-in stay).
 - **Now playing view** (⌃, the cover, Esc closes): the cover large on the
   left and YouTube Music's tabs on the right. Clicking the big cover plays
-  or pauses.
+  or pauses: it settles back a little while paused, and a play or pause
+  sign pops up in its middle and fades.
+- **Play/pause reacts at once.** The engine reports its state every 500 ms,
+  so the button used to change up to half a second after a click. A click
+  (the button, Space, the big cover, the current Up next row: `togglePlay`)
+  now changes it straight away; engine reports still showing the old state
+  are ignored for up to 1.5 s, until the new one arrives. Play and pause
+  press YouTube Music's own play/pause button (`#play-pause-button` in its
+  hidden player bar; `player::TOGGLE_JS`, also used by MPRIS). After a start
+  the engine has the last song back without its stream: `video.play()`
+  "played" it at 0:00 with no sound and the player's `playVideo()` did
+  nothing, but the button loads and starts it. YouTube's player and the
+  `<video>` tag are only fallbacks.
+- **Loading ring.** While a song is on its way, a ring turns around the play
+  button, and on the big cover a frosted dark disc (like the play/pause
+  sign) appears with a white arc turning and growing inside it: when `js/player.js` reports
+  `buffering` (meant to play, `readyState` below 3, or YouTube's player
+  state 3), or after next/previous/play until the song is playing and its
+  time moves (10 s at most). It appears after 250 ms, so quick starts
+  don't flash it.
+- **Faster after a click.** The engine is polled every 500 ms, and every
+  150 ms for 3 seconds after a player action, a Play or a song change
+  (`Hub::hurry`), so a new song and its start show up sooner. A poll still
+  waits for the last one's answer (the page is busy for about half a second
+  while it loads a song). Next also shows the next song from the queue in
+  the player bar straight away (`showUpcoming`), before the engine has
+  loaded it; the engine's own report replaces it, or after 4 s without one
+  the bar goes back to what's really playing.
+- **Where a song's start time goes:** about 0.5–1 s from Next to the
+  engine having the new song (YouTube Music fetches it), then the audio
+  stream itself. That part is YouTube's and the web view's media pipeline;
+  audio-only streams are the smallest there are.
+- **A skipped-to song starts** (`Hub::keep_playing`). The engine sometimes
+  leaves the song that next/previous lands on paused at 0:00, mostly just
+  after a start, while the first song was still loading. When the song
+  changes right after next/previous, or while music was playing, and the
+  new one is still paused at 0:00 after 1.5 s, play is pressed once
+  (logged as "Autoplay: …").
   - **Up next** is the engine's own queue. `js/player.js` reports a queue
     key (every video ID in order and which one plays); when it changes,
     `app.rs` reads the queue with `js/queue.js`, `music::queue` shapes it,
@@ -155,7 +192,9 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
     for with `audio_only=1`, as YouTube Music does for plain songs;
   - Song mode (`SET_PLAYBACK_CONTENT_MODE` → `ATV_PREFERRED`): playing a
     music video switches it to Video; this switches it back, so the song
-    version plays where there is one;
+    version plays, but only when there is one (`hasSongVersion`: its queue
+    entry is a wrapper holding both). For a video-only upload the switch
+    found nothing to play and stalled the start of the song for seconds;
   - the lowest quality ("tiny", `setPlaybackQualityRange`) for a video
     that plays anyway (one with no song version).
 - **Ads** are played, not blocked or skipped. YouTube's player marks itself
@@ -183,6 +222,20 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   - Left out: Download, Save to playlist, Edit/Delete playlist, Report.
   A message confirms each one; Not interested and Remove from history take
   the item off the page.
+- **Cover art** (player bar and Now playing): `js/player.js` lists every
+  picture it finds, best first: YouTube Music's artwork, the player bar's
+  image, then guesses from the video ID (`maxresdefault`, which many
+  videos don't have, then `hqdefault`). The UI uses the first one that
+  actually loads (`resolveArtwork`); a failed one, or YouTube's 120×90 grey
+  placeholder, is skipped. Each address is only tried once per run.
+- **Pictures** only come from Google's image hosts (`player::allowed_image_url`):
+  i.ytimg.com, *.googleusercontent.com, *.ggpht.com, YouTube Music's own
+  mix covers, and `www.gstatic.com/music/…` (the seasonal Recap playlists).
+- **Loading more** stops at the end of a list: YouTube sometimes ends one
+  with a placeholder token (`CONTENT_RELOAD_CONTINUATION_TOKEN_DEFAULT`) that
+  it then refuses, so all-caps placeholder tokens are ignored
+  (`music::real_token`), and a refused continuation stops loading more on
+  that page instead of retrying.
 - **Untrusted data:** everything from YouTube is drawn as text, never HTML.
   IDs are checked before they go back to the engine, and pictures only come
   from Google's image hosts (`player::allowed_image_url`).
@@ -195,8 +248,14 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   a monitor, when Wayland reports scale 1, so on a scaled screen (KDE at
   150 %, GTK scale 2) the window came back twice as big, larger than a 4K
   monitor.
+- **Accessibility** (a Settings card): Reduce motion (above), and **Reduce
+  transparency**: no blur anywhere and solid panels instead of frosted
+  see-through ones (the header, search suggestions, menus, the player's
+  signs, dialogs' backdrop), `body.reduce-transparency` in `style.css`.
+  It's for comfort and looks: measured on the Debug page, it doesn't lower
+  video memory.
 - Settings (theme, sidebar side, Discord, volume, update channel and a
-  skipped update) are saved in
+  skipped update, Reduce motion and Reduce transparency) are saved in
   `settings.json` in the app's config folder.
 - **Volume is kept** (`Hub::keep_volume`): YouTube Music starts every song,
   and every app start, at 100%. The slider sets the volume through YouTube's
@@ -290,6 +349,24 @@ copy runs at a time.
   window;
 - full logging (`info!`/`debug!` in `log.rs`) to the terminal and the
   Console. Each line starts with seconds since the process started.
+- **Performance** (`perf.rs`, Linux): every 5 s the app and every process
+  under it (each window's `WebKitWebProcess`, `WebKitNetworkProcess`) are
+  sampled: CPU (% of one core), memory (RSS), threads, disk reads and
+  writes (KB/s, from `/proc/<pid>/io`), and video memory. Video memory
+  comes from the DRM `fdinfo` keys (AMD, Intel, open drivers) or, for
+  NVIDIA, from `nvidia-smi`'s process table; the GPU's own use and memory
+  (all apps) from `nvidia-smi` or AMD's sysfs. The Debug page shows it live
+  (tiles and a table per process), and every 30 s a `Perf:` line goes to the
+  log with the totals and each process. Release builds don't sample.
+- **Save the log to a file** (Debug page, remembered in settings.json as
+  `saveLog`): every line also goes to
+  `~/.cache/net.thedoctorttv.ytmusicdesktop/logs/ytmd-<date>_<time>.log`
+  (the time is UTC), one file per run; the lines from before it was switched
+  on are written first, and the last 10 files are kept. **Open log folder**
+  opens that folder. The cache folder rather than the repository: it works
+  the same for any debug build wherever it runs, and the log has account
+  tokens in it, which must never end up in git. (`./run-local.sh` also
+  copies the terminal output to `/tmp/ytmd-local.log`.)
 
 What the log records:
 
@@ -302,6 +379,7 @@ What the log records:
 | API (`api.rs`) | Config fetched: time, how much of the page was read, cookie count, client version, signed in, visitor ID; config dropped and why. Each request: body, then done with time for the config, reading cookies (count, SAPISID found), server, download and JSON parse, reply size, HTTP status, signed in per the config and per YouTube's answer; a warning when sign-in cookies were sent but YouTube answered signed out; refused requests with the start of YouTube's answer; parse results (shelves, chips, header; search filters, top result, results) and parse time |
 | UI (`app.js` `dlog`, the `debug_log` command) | Script start, DOMContentLoaded, start-up done; Home/Explore requested, answer time and draw time; failed commands, script errors and unhandled rejections |
 | Parser (`music.rs`) | Comments (count, sorts, comments, more), sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse`, `search` and comments reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
+| Performance (`perf.rs`) | Every 30 s: CPU, memory, video memory, disk read/write and threads, in total and per process (app, WebKitWebProcess, WebKitNetworkProcess); GPU busy and memory; free system memory |
 | Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups: each source's result, score and the choice (not lyric text) |
 
 Release builds have neither: they only print warnings, and the Debug page
@@ -334,10 +412,14 @@ WebKit doesn't register a second media player next to ours.
   paths from `icons/outline/<name>.svg` in that repo into `ICONS`, then use
   `<span data-icon="name">`.
 
-- **Animations** are short (about 0.2–0.4 s), use the same easing
+- **Animations** are short (about 0.2–0.4 s) and use the same easing
   (`cubic-bezier(.2,.9,.25,1)`, and a springy one for presses and icons
-  growing in) and are all off with the system's "reduce motion"
-  (`motion()` in `app.js`, a media query in `style.css`). In the player
+  growing in). With **Reduce motion** (Settings → Accessibility, or the
+  system's preference) they become plain fades: `motion()` in `app.js`
+  keeps only an animation's opacity (one that doesn't fade isn't run),
+  icons still cross-fade without growing or turning, dialogs and the Now
+  playing view fade in and out, and `body.reduce-motion` in `style.css`
+  lets only opacity and colours transition. Spinners keep turning, slowly. In the player
   bar: buttons dip when pressed and spring back; play/pause and repeat's
   icons cross-fade and turn (`swapIcon`); like and dislike fill in and pop;
   repeat's arrows turn once around per step; shuffle's arrows cross over;
@@ -347,8 +429,25 @@ WebKit doesn't register a second media player next to ours.
   slide in. Elsewhere: chips pop when clicked, Refresh's arrows spin while
   the page loads, the search box widens a little while you type and its
   suggestions drop in, and the right-click menu grows from the pointer.
+  An endless animation (a spinner) only runs while it's shown: one left
+  running at opacity 0 kept the main web view redrawing all the time
+  (about 10% CPU and hundreds of MB of video memory, per the Debug page's
+  Performance numbers).
 
 ## Linux display and GPU rendering
+
+**The hidden engine draws without the GPU** (`app.rs`, WebKitGTK's
+`HardwareAccelerationPolicy::Never` on the engine's web view, through the
+`webkit2gtk` crate Tauri already uses). It's never seen and plays audio
+only, so it needn't keep textures and GPU buffers; with both web views
+accelerated the app used over 500 MB of video memory. The main window keeps
+the GPU for its animations. On Windows, WebView2's GPU setting is shared by
+both windows, so it's unchanged there.
+
+**Process names:** in nvtop or a task manager, the web views show up as
+`WebKitWebProcess` (and `WebKitNetworkProcess`), not as the app. Those are
+WebKitGTK's own helper programs, started by WebKit under fixed names; the
+app can't rename them. The app's own process is `youtube-music-desktop`.
 
 `main.rs` sets these before GTK starts (a value you set yourself is kept):
 

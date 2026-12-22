@@ -27,6 +27,8 @@ pub struct PlayerState {
     pub volume: f64,
     pub available: bool,
     pub seeking: bool,
+    /// Meant to play but waiting for data (loading ring in the UI).
+    pub buffering: bool,
     pub discord_enabled: bool,
     /// Signed in to YouTube Music (the engine page's ytcfg LOGGED_IN).
     pub signed_in: bool,
@@ -46,6 +48,8 @@ pub struct PlayerState {
     pub audio_only: bool,
     /// Its Song/Video switch: "ATV_PREFERRED" (Song), "OMV_PREFERRED" (Video) or "".
     pub content_mode: String,
+    /// The playing item has a song version to switch to (not a video-only upload).
+    pub has_song_version: bool,
     /// The playing video's quality ("tiny", "medium", "hd1080"…), "" if unknown.
     pub quality: String,
     /// An ad is playing: the player bar says so, seeking and skipping are off.
@@ -89,6 +93,7 @@ impl Default for PlayerState {
             volume: 1.0,
             available: false,
             seeking: false,
+            buffering: false,
             discord_enabled: false,
             signed_in: false,
             sign_in_known: false,
@@ -99,6 +104,7 @@ impl Default for PlayerState {
             account: None,
             audio_only: false,
             content_mode: String::new(),
+            has_song_version: false,
             quality: String::new(),
             ad: false,
         }
@@ -130,7 +136,9 @@ pub fn allowed_image_url(raw: &str) -> Option<Url> {
         || host.ends_with(".googleusercontent.com")
         || host.ends_with(".ggpht.com")
         // Mix covers drawn by YouTube Music itself.
-        || (host == "music.youtube.com" && url.path().starts_with("/image/"));
+        || (host == "music.youtube.com" && url.path().starts_with("/image/"))
+        // Its own pictures for "Made for you" playlists (seasonal Recaps).
+        || (host == "www.gstatic.com" && url.path().starts_with("/music/"));
     (url.scheme() == "https" && allowed).then_some(url)
 }
 
@@ -141,6 +149,27 @@ const QUEUE_ITEMS_JS: &str = "const seen = new Set(); \
       const w = e.closest('ytmusic-playlist-panel-video-wrapper-renderer'); \
       if (!w) return true; if (seen.has(w)) return false; seen.add(w); return true; });";
 
+/// Play and pause press YouTube Music's own play/pause button in its
+/// (hidden) player bar, as a person would. After a start the engine has the
+/// last song back but not its stream: neither video.play() (it "played" at
+/// 0:00 with no sound) nor the player's playVideo() (nothing happened)
+/// starts it, but the button does. "play" and "pause" press it only when
+/// it would change something. Without the button, YouTube's player, then
+/// the <video> tag. Also used by MPRIS.
+pub const PLAY_JS: &str = concat!(
+    "const b = document.querySelector('ytmusic-player-bar #play-pause-button'); ",
+    "if(!v || v.paused) { if(b) b.click(); else if(p?.playVideo) p.playVideo(); else v?.play().catch(()=>{}); }"
+);
+pub const PAUSE_JS: &str = concat!(
+    "const b = document.querySelector('ytmusic-player-bar #play-pause-button'); ",
+    "if(v && !v.paused) { if(b) b.click(); else if(p?.pauseVideo) p.pauseVideo(); else v.pause(); }"
+);
+pub const TOGGLE_JS: &str = concat!(
+    "const b = document.querySelector('ytmusic-player-bar #play-pause-button'); ",
+    "if(b) b.click(); else if(v) { if(v.paused) { if(p?.playVideo) p.playVideo(); else v.play().catch(()=>{}); } ",
+    "else if(p?.pauseVideo) p.pauseVideo(); else v.pause(); }"
+);
+
 /// A player control from the custom UI, run in the engine page.
 /// `value` is seconds for "seek", 0..1 for "volume", and an index for
 /// "queue_play" (Up next item) and "queue_chip" (Up next filter chip).
@@ -150,9 +179,9 @@ const QUEUE_ITEMS_JS: &str = "const seen = new Set(); \
 pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<(), String> {
     let number = || value.filter(|v| v.is_finite()).ok_or_else(|| format!("{name} needs a number"));
     let js = match name {
-        "play" => "v?.play().catch(()=>{});".to_string(),
-        "pause" => "v?.pause();".to_string(),
-        "toggle" => "if(v) { if(v.paused) v.play().catch(()=>{}); else v.pause(); }".to_string(),
+        "play" => PLAY_JS.to_string(),
+        "pause" => PAUSE_JS.to_string(),
+        "toggle" => TOGGLE_JS.to_string(),
         "next" => "document.querySelector('ytmusic-player-bar .next-button')?.click();".to_string(),
         "previous" => "document.querySelector('ytmusic-player-bar .previous-button')?.click();".to_string(),
         "seek" => format!(

@@ -27,6 +27,13 @@ pub struct Settings {
     /// A version whose startup update dialog was skipped: it isn't offered
     /// again; the next newer one is.
     pub update_skipped: String,
+    /// Debug builds: also save the log to `<cache folder>/logs/` (Debug page).
+    pub save_log: bool,
+    /// Accessibility: animations become simple fades (also on when the
+    /// system asks for reduced motion).
+    pub reduce_motion: bool,
+    /// Accessibility: no blur or see-through panels.
+    pub reduce_transparency: bool,
 }
 
 impl Default for Settings {
@@ -38,6 +45,9 @@ impl Default for Settings {
             volume: 1.0,
             update_prerelease: crate::updates::running_prerelease(),
             update_skipped: String::new(),
+            save_log: false,
+            reduce_motion: false,
+            reduce_transparency: false,
         }
     }
 }

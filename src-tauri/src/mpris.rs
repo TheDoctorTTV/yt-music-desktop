@@ -418,15 +418,15 @@ impl Player {
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
     fn play(&self) {
-        self.user_action(false, "v?.play().catch(()=>{});");
+        self.user_action(false, player::PLAY_JS);
     }
 
     fn pause(&self) {
-        self.user_action(false, "v?.pause();");
+        self.user_action(false, player::PAUSE_JS);
     }
 
     fn play_pause(&self) {
-        self.user_action(false, "if(v) { if(v.paused) v.play().catch(()=>{}); else v.pause(); }");
+        self.user_action(false, player::TOGGLE_JS);
     }
 
     fn stop(&self) {

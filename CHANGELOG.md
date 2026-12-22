@@ -7,6 +7,11 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+## [2.0.0-beta1] - 2026-12-21
+
+First pre-release of 2.0: a new interface of the app's own, with YouTube
+Music running hidden behind it.
+
 ### Changed
 - Home appears much sooner after starting the app: pages and the account
   now come straight from YouTube Music's API instead of through the hidden
@@ -53,7 +58,11 @@ new empty `[Unreleased]` above it.
   the volume level.
 - The player bar's buttons, chips, Refresh and search animate: play/pause morphs, like and dislike
   pop, repeat and shuffle turn, the speaker's waves follow the volume, and
-  a new song slides in. Off with the system's reduce-motion setting.
+  a new song slides in; a ring shows while a song loads. With Reduce
+  motion they become simple fades.
+- Settings → Accessibility: Reduce motion (animations become simple fades;
+  also follows the system setting) and Reduce transparency (solid panels,
+  no blur).
 - Right-click a song, album, playlist or artist for its menu, as in
   YouTube Music: Play next, Add to queue, Shuffle play, Start mix, Go to
   artist or album, Save to library, Not interested, Remove from history,
@@ -80,7 +89,13 @@ new empty `[Unreleased]` above it.
 - Debug builds (`./build-linux.sh --debug`) with a Debug page: engine
   controls and a live console. The log covers system details (OS, CPU,
   memory, GPU, display, web view), startup timing, the engine page's load
-  timing, API request timing, track changes and the UI's own timing.
+  timing, API request timing, track changes and the UI's own timing. Its
+  Performance card shows CPU, memory, video memory and disk use for the app
+  and each web view process, and the log can be saved to a file.
+
+### Fixed
+- The desktop media controls' progress bar starts again with each new song
+  instead of running on from the last one.
 
 ### Removed
 - Qt, CMake and the Qt AppImage build scripts.
@@ -205,7 +220,8 @@ First stable Qt release. This is the cumulative release changelog from the
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
 
-[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v1.2...HEAD
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta1...HEAD
+[2.0.0-beta1]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta1
 [1.2.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.2
 [1.1.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.1
 [1.0.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.0

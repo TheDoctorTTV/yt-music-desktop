@@ -13,6 +13,7 @@ mod lyrics;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod music;
+mod perf;
 mod player;
 mod settings;
 mod updates;

@@ -4859,6 +4859,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tokio",
  "unicode-normalization",
+ "webkit2gtk",
  "zbus",
 ]
 

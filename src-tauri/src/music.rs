@@ -507,17 +507,24 @@ fn find_all<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
     }
 }
 
+/// A continuation token worth asking for. YouTube sometimes ends a list with
+/// a placeholder ("CONTENT_RELOAD_CONTINUATION_TOKEN_DEFAULT") that it then
+/// refuses (HTTP 400): that's the end of the list, not more to load.
+fn real_token(token: &str) -> bool {
+    valid_id(token) && !token.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+}
+
 fn next_continuation(v: &Value) -> Option<String> {
     let token = str_at(v, "/continuations/0/nextContinuationData/continuation")
         .or_else(|| str_at(v, "/continuations/0/reloadContinuationData/continuation"))?;
-    valid_id(token).then(|| token.to_string())
+    real_token(token).then(|| token.to_string())
 }
 
 fn continuation_item(v: &Value) -> Option<String> {
     let c = v.get("continuationItemRenderer")?;
     let token = str_at(c, "/continuationEndpoint/continuationCommand/token")
         .or_else(|| str_at(c, "/button/buttonRenderer/command/continuationCommand/token"))?;
-    valid_id(token).then(|| token.to_string())
+    real_token(token).then(|| token.to_string())
 }
 
 // ------------------------------------------------------------------ items
@@ -1227,7 +1234,7 @@ fn token_of(v: &Value) -> Option<String> {
     let c = v.get("continuationItemRenderer")?;
     str_at(c, "/continuationEndpoint/continuationCommand/token")
         .or_else(|| str_at(c, "/button/buttonRenderer/command/continuationCommand/token"))
-        .filter(|t| valid_id(t))
+        .filter(|t| real_token(t))
         .map(String::from)
 }
 
@@ -1596,6 +1603,25 @@ mod tests {
         assert!(valid_id("ggMPOg1uX1JOQWZFeDByc2Jm%3D"));
         assert!(!valid_id("x');alert(1);('"));
         assert!(!valid_id(""));
+    }
+
+    #[test]
+    fn placeholder_continuations_end_the_list() {
+        let v = json!({ "continuations": [{ "reloadContinuationData": { "continuation": "CONTENT_RELOAD_CONTINUATION_TOKEN_DEFAULT" } }] });
+        assert_eq!(next_continuation(&v), None);
+        let v = json!({ "continuations": [{ "nextContinuationData": { "continuation": "4qmFsgIdEg9GRW11c2lj" } }] });
+        assert_eq!(next_continuation(&v).as_deref(), Some("4qmFsgIdEg9GRW11c2lj"));
+    }
+
+    #[test]
+    fn recap_covers_from_gstatic_are_kept() {
+        let t = json!({ "thumbnails": [
+            { "url": "https://www.gstatic.com/music/listening_review/SUMMER_2026_226x226.png", "width": 226 },
+            { "url": "https://www.gstatic.com/music/listening_review/SUMMER_2026_544x544.png", "width": 544 },
+        ]});
+        assert_eq!(thumbnail(&t, 400), "https://www.gstatic.com/music/listening_review/SUMMER_2026_544x544.png");
+        let other = json!({ "thumbnails": [{ "url": "https://www.gstatic.com/other/x.png", "width": 60 }] });
+        assert_eq!(thumbnail(&other, 400), "");
     }
 
     #[test]

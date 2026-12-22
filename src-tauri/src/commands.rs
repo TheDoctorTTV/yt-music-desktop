@@ -57,8 +57,12 @@ pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f6
         return Err("Not during an ad".into());
     }
     player::action(&hub.engine, &action, value)?;
+    hub.hurry();
     if action == "dismiss" {
         hub.dismiss();
+    }
+    if action == "next" || action == "previous" {
+        hub.skipped();
     }
     if action == "volume" {
         if let Some(volume) = value {
@@ -248,6 +252,7 @@ pub fn get_queue(hub: State<'_, Arc<Hub>>) -> music::Queue {
 /// Play a song, an album or a playlist in the engine's player.
 #[tauri::command]
 pub fn play(hub: State<'_, Arc<Hub>>, what: Play) -> Result<(), String> {
+    hub.hurry();
     crate::api::play(&hub.engine, &what)
 }
 
@@ -257,12 +262,16 @@ pub fn get_settings(store: State<'_, Store>) -> Settings {
 }
 
 #[tauri::command]
-pub fn set_settings(store: State<'_, Store>, hub: State<'_, Arc<Hub>>, settings: Settings) -> Result<Settings, String> {
+pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<Hub>>, settings: Settings) -> Result<Settings, String> {
     // The volume is the player's (Hub::keep_volume saves it); the UI's copy
     // may be old.
     let settings = Settings { volume: store.get().volume, ..settings };
+    let before = store.get().save_log;
     let saved = store.set(settings)?;
     hub.set_discord(saved.discord);
+    if saved.save_log != before {
+        crate::app::set_log_file(&app, saved.save_log);
+    }
     Ok(saved)
 }
 
@@ -313,6 +322,24 @@ fn debug_only() -> Result<(), String> {
     } else {
         Err("Only available in debug builds".into())
     }
+}
+
+/// Where the log is being saved, if the Debug page's switch is on.
+#[tauri::command]
+pub fn debug_log_file() -> Option<String> {
+    log::file().map(|p| p.display().to_string())
+}
+
+/// Opens `<cache folder>/logs/` in the file manager.
+#[tauri::command]
+pub fn debug_open_logs(app: AppHandle) -> Result<(), String> {
+    debug_only()?;
+    use tauri::Manager;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("logs");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let url = Url::from_directory_path(&dir).map_err(|_| "Not a folder".to_string())?;
+    desktop::open_url(&app, url.as_str());
+    Ok(())
 }
 
 /// Every log line kept so far. Empty in release builds.

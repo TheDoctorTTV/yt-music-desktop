@@ -29,6 +29,10 @@ use crate::{commands, debug, desktop, info, settings, warn};
 const PLAYER_JS: &str = include_str!("../js/player.js");
 const QUEUE_JS: &str = include_str!("../js/queue.js");
 const POLL: Duration = Duration::from_millis(500);
+/// For a few seconds after a player action or a song change: the UI sees
+/// the new song (and that it started) sooner.
+const FAST_POLL: Duration = Duration::from_millis(150);
+const FAST_FOR: Duration = Duration::from_secs(3);
 
 pub fn run() {
     tauri::Builder::default()
@@ -72,6 +76,8 @@ pub fn run() {
             commands::debug_logs,
             commands::debug_log,
             commands::debug_engine,
+            commands::debug_log_file,
+            commands::debug_open_logs,
         ])
         // The hidden engine would keep the app running: closing the main
         // window quits. The engine is never destroyed: playback and the
@@ -119,6 +125,16 @@ fn is_app_url(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
 }
 
+/// Starts or stops saving the log to `<cache folder>/logs/`.
+pub fn set_log_file(app: &AppHandle, on: bool) {
+    let dir = app.path().app_cache_dir().ok().map(|d| d.join("logs"));
+    match crate::log::save_to(if on { dir.as_deref() } else { None }) {
+        Ok(Some(path)) => info!("Log saved to {}", path.display()),
+        Ok(None) => {}
+        Err(e) => warn!("Couldn't save the log: {e}"),
+    }
+}
+
 fn setup(app: &AppHandle) -> tauri::Result<()> {
     crate::log::attach(app.clone());
     info!(
@@ -128,11 +144,19 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         std::env::consts::OS
     );
     crate::diag::system(app);
+    // Debug builds: CPU, memory, disk and video memory every 5 s (perf.rs).
+    crate::perf::start(app.clone());
     // Windows: the exe left over from the last update.
     crate::updates::cleanup_after_update(app);
     let config_dir = app.path().app_config_dir()?;
+
     let (width, height) = crate::window_size::load(&config_dir);
     let store = settings::Store::load(config_dir);
+    // Debug builds: the log file, if the Debug page's switch is on. Lines
+    // from before this point are written first.
+    if crate::log::DEBUG_BUILD && store.get().save_log {
+        set_log_file(app, true);
+    }
     let discord_on = store.get().discord;
     let volume = store.get().volume;
     app.manage(store);
@@ -198,6 +222,25 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         })
         .build()?;
     info!("Engine window created (hidden), loading {start}");
+    // The engine is never seen and plays audio only, so its page needn't be
+    // drawn on the GPU: without hardware acceleration it keeps no textures
+    // or GPU buffers (the app used over 500 MB of video memory with two
+    // accelerated web views). The main window keeps the GPU for its
+    // animations. WebView2 (Windows) shares its GPU setting between the two
+    // windows, so this is Linux only.
+    #[cfg(target_os = "linux")]
+    {
+        let result = engine.with_webview(|webview| {
+            use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
+            if let Some(settings) = webview.inner().settings() {
+                settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+            }
+        });
+        match result {
+            Ok(()) => info!("Engine: hardware acceleration off (hidden, audio only)"),
+            Err(e) => warn!("Engine: couldn't turn hardware acceleration off: {e}"),
+        }
+    }
 
     // The API config is fetched now, alongside the engine page, so the
     // first page the UI asks for doesn't wait for it.
@@ -217,10 +260,17 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     });
     info!("Setup done; polling the engine every {} ms", POLL.as_millis());
     tauri::async_runtime::spawn(async move {
-        let mut tick = tokio::time::interval(POLL);
+        // Every 500 ms, or every 150 ms for a moment after a click or a song
+        // change (Hub::hurry). A poll still waits for the last one's answer.
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        let mut last = Instant::now() - POLL;
         loop {
             tick.tick().await;
-            hub.poll();
+            let every = if Instant::now() < *hub.fast_until.lock().unwrap() { FAST_POLL } else { POLL };
+            if last.elapsed() >= every {
+                last = Instant::now();
+                hub.poll();
+            }
         }
     });
     Ok(())
@@ -232,6 +282,24 @@ pub struct EngineStatus {
     /// "loading" or "ready".
     pub status: String,
     pub signed_in: Option<bool>,
+}
+
+/// What Hub::keep_playing knows about the song changes.
+#[derive(Default)]
+struct Resume {
+    song: String,
+    status: String,
+    /// Next or previous was pressed (when).
+    skipped: Option<Instant>,
+    /// The new song should start; since when it's been waited for.
+    waiting: Option<Instant>,
+}
+
+impl Resume {
+    /// How long a new song may stay paused before play is pressed.
+    const GRACE: Duration = Duration::from_millis(1500);
+    /// A song change this soon after next/previous comes from it.
+    const SKIP_WINDOW: Duration = Duration::from_secs(5);
 }
 
 /// The volume Hub::keep_volume keeps.
@@ -338,6 +406,10 @@ pub struct Hub {
     /// An ad is playing (the last snapshot said so): seeking and skipping
     /// are refused, as the player bar shows.
     pub ad: AtomicBool,
+    /// A song skipped to while playing that should start (Hub::keep_playing).
+    resume: Mutex<Resume>,
+    /// Poll the engine faster until then (Hub::hurry).
+    fast_until: Mutex<Instant>,
     #[cfg(target_os = "linux")]
     mpris: crate::mpris::Mpris,
     /// The Lyrics tab's lookups (commands::lyrics_panel opens and closes it).
@@ -369,6 +441,8 @@ impl Hub {
             volume: Mutex::new(Volume::new(volume)),
             audio_fixes: Mutex::new(HashMap::new()),
             ad: AtomicBool::new(false),
+            resume: Mutex::new(Resume::default()),
+            fast_until: Mutex::new(Instant::now()),
         }
     }
 
@@ -413,8 +487,8 @@ impl Hub {
     /// - its store's audio-only flag (`SET_AUDIO_ONLY`): new songs are asked
     ///   for with `audio_only=1`, as YouTube Music does for plain songs;
     /// - Song mode (`SET_PLAYBACK_CONTENT_MODE` → `ATV_PREFERRED`): playing a
-    ///   music video switches it to Video, which this undoes, so the song
-    ///   version plays where there is one;
+    ///   music video switches it to Video, which this undoes when the video
+    ///   has a song version (otherwise it would only stall playback);
     /// - the lowest quality ("tiny") for a video that plays anyway (one with
     ///   no song version). Not during ads: those are left as YouTube sends them.
     fn keep_audio_only(&self, state: &PlayerState) {
@@ -427,7 +501,10 @@ impl Hub {
         if !state.audio_only {
             fixes.push(("audio-only", format!("{STORE} store?.dispatch({{ type: 'SET_AUDIO_ONLY', payload: true }});")));
         }
-        if state.content_mode == "OMV_PREFERRED" {
+        // Only where there's a song version: for a video-only upload (most
+        // music videos from channels) the switch finds nothing to play and
+        // stalls the start of the song for seconds.
+        if state.content_mode == "OMV_PREFERRED" && state.has_song_version {
             fixes.push((
                 "song mode",
                 format!("{STORE} store?.dispatch({{ type: 'SET_PLAYBACK_CONTENT_MODE', payload: 'ATV_PREFERRED' }});"),
@@ -454,6 +531,47 @@ impl Hub {
                 state.audio_only, state.content_mode, state.quality
             );
             player::command(&self.engine, &js);
+        }
+    }
+
+    /// Something just happened (a click, a new song): poll faster for a moment.
+    pub fn hurry(&self) {
+        *self.fast_until.lock().unwrap() = Instant::now() + FAST_FOR;
+    }
+
+    /// Next or previous was pressed: the song it lands on should play.
+    pub fn skipped(&self) {
+        self.resume.lock().unwrap().skipped = Some(Instant::now());
+    }
+
+    /// A song reached by next/previous (or by the queue moving on) while
+    /// music was playing sometimes stays paused at 0:00 in the engine, most
+    /// often right after a start, when the first song had only just begun
+    /// loading. If it's still paused after a moment, press play once.
+    fn keep_playing(&self, state: &PlayerState) {
+        if state.id.is_empty() || state.ad {
+            return;
+        }
+        let now = Instant::now();
+        let mut r = self.resume.lock().unwrap();
+        if state.id != r.song {
+            self.hurry();
+            let skipped = r.skipped.is_some_and(|t| now.duration_since(t) < Resume::SKIP_WINDOW);
+            let was_playing = r.status == "Playing";
+            r.waiting = (!r.song.is_empty() && (skipped || was_playing)).then_some(now);
+            r.song = state.id.clone();
+            r.skipped = None;
+        }
+        r.status = state.status.clone();
+        let Some(since) = r.waiting else { return };
+        if state.status == "Playing" {
+            r.waiting = None;
+        } else if now.duration_since(since) >= Resume::GRACE {
+            r.waiting = None;
+            if state.position < 1.0 && state.available {
+                info!("Autoplay: {} stayed paused after the song before it; pressing play", state.id);
+                player::command(&self.engine, player::PLAY_JS);
+            }
         }
     }
 
@@ -550,6 +668,7 @@ impl Hub {
             self.queue_changed(&state.queue_key);
             self.keep_volume(&state);
             self.keep_audio_only(&state);
+            self.keep_playing(&state);
             state.links.retain(|l| crate::music::valid_id(&l.browse_id));
         }
         if self.hide_dismissed(&state) {
