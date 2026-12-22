@@ -194,6 +194,20 @@ pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<
     Ok(())
 }
 
+/// A menu entry's service endpoint (play next, add to queue, feedback,
+/// like, subscribe), done by YouTube Music's own app as its menus do it:
+/// the "yt-service-request" action on its app element. `endpoint` is
+/// checked by commands::menu_action and goes into the script as JSON.
+pub fn service(engine: &WebviewWindow, endpoint: &serde_json::Value) {
+    let js = format!(
+        "const app = document.querySelector('ytmusic-app'); \
+         app?.dispatchEvent(new CustomEvent('yt-action', {{ bubbles: true, composed: true, \
+         detail: {{ actionName: 'yt-service-request', optionalAction: false, args: [app, {endpoint}], returnValue: [] }} }}));"
+    );
+    crate::debug!("Menu action {}", endpoint.as_object().and_then(|o| o.keys().next()).map(String::as_str).unwrap_or("?"));
+    command(engine, &js);
+}
+
 /// A list position from the UI, checked before it goes into a script.
 fn index(value: f64) -> Result<usize, String> {
     (value >= 0.0 && value < 10_000.0 && value.fract() == 0.0)

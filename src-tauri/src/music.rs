@@ -78,6 +78,104 @@ pub struct Item {
     pub unavailable: bool,
     /// Category buttons: their stripe colour, "#rrggbb".
     pub color: String,
+    /// Its ⋮ menu, as YouTube Music has it, for the right-click menu.
+    pub menu: Vec<MenuItem>,
+}
+
+/// One entry of an item's menu that the app can do. YouTube Music's
+/// entries for things the app doesn't have (download, save to playlist,
+/// edit or delete a playlist, report…) are left out.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuItem {
+    pub text: String,
+    /// YouTube's icon name (QUEUE_PLAY_NEXT, MIX…); the UI picks its own icon.
+    pub icon: String,
+    /// "play", "open", "service" (sent to the engine) or "link" (copy it).
+    pub action: String,
+    pub play: Option<Play>,
+    pub open: Option<Browse>,
+    /// For "service": `{ <one of SERVICE_ENDPOINTS>: {…} }`, exactly as
+    /// YouTube Music's own menu sends it (commands::menu_action).
+    pub endpoint: Option<Value>,
+    /// For "link": the item's music.youtube.com address.
+    pub link: String,
+}
+
+/// The menu actions the engine is asked to do, as YouTube Music's own menu
+/// does them: play next / add to queue, feedback (not interested, remove
+/// from history, pin to Speed dial, save to library…), like, subscribe.
+pub const SERVICE_ENDPOINTS: [&str; 5] =
+    ["queueAddEndpoint", "feedbackEndpoint", "likeEndpoint", "subscribeEndpoint", "unsubscribeEndpoint"];
+
+/// The entries of an item's or a header's menu (menuRenderer, or the newer
+/// menuPopupRenderer in view-model cards).
+fn menu(r: &Value, link: &str) -> Vec<MenuItem> {
+    let list = r
+        .pointer("/menu/menuRenderer/items")
+        .or_else(|| find_key(r, "menuPopupRenderer").and_then(|p| p.get("items")))
+        .or_else(|| find_key(r, "menuRenderer").and_then(|p| p.get("items")))
+        .and_then(Value::as_array);
+    let mut out = Vec::new();
+    for entry in list.into_iter().flatten() {
+        let Some((kind, e)) = entry.as_object().and_then(|o| o.iter().next()) else { continue };
+        let (label, icon, endpoint) = match kind.as_str() {
+            "menuNavigationItemRenderer" => ("text", "icon", "navigationEndpoint"),
+            "menuServiceItemRenderer" => ("text", "icon", "serviceEndpoint"),
+            "toggleMenuServiceItemRenderer" => ("defaultText", "defaultIcon", "defaultServiceEndpoint"),
+            _ => continue,
+        };
+        let text = e.get(label).map(text).unwrap_or_default();
+        let ep = e.get(endpoint).unwrap_or(&Value::Null);
+        if text.is_empty() {
+            continue;
+        }
+        let mut item = MenuItem {
+            text,
+            icon: str_at(e, &format!("/{icon}/iconType")).unwrap_or_default().to_string(),
+            ..MenuItem::default()
+        };
+        if let Some(p) = play(ep) {
+            item.action = "play".into();
+            item.play = Some(p);
+        } else if let Some(b) = browse(ep) {
+            item.action = "open".into();
+            item.open = Some(b);
+        } else if ep.get("shareEntityEndpoint").is_some() || ep.get("showDialogCommand").is_some() && item.icon == "SHARE" {
+            if link.is_empty() {
+                continue;
+            }
+            item.action = "link".into();
+            item.text = "Copy link".into();
+            item.link = link.to_string();
+        } else if let Some(key) = SERVICE_ENDPOINTS.iter().find(|k| ep.get(**k).is_some()) {
+            item.action = "service".into();
+            let mut only = serde_json::Map::new();
+            only.insert((*key).to_string(), ep[*key].clone());
+            item.endpoint = Some(Value::Object(only));
+        } else {
+            continue;
+        }
+        out.push(item);
+    }
+    out
+}
+
+/// The music.youtube.com address of what an item plays or opens.
+fn link_of(play: Option<&Play>, open: Option<&Browse>) -> String {
+    let base = "https://music.youtube.com";
+    if let Some(id) = play.and_then(|p| p.video_id.as_deref()) {
+        return format!("{base}/watch?v={id}");
+    }
+    if let Some(b) = open {
+        let id = b.browse_id.as_str();
+        return match id.strip_prefix("VL") {
+            Some(list) => format!("{base}/playlist?list={list}"),
+            None if id.starts_with("UC") => format!("{base}/channel/{id}"),
+            None => format!("{base}/browse/{id}"),
+        };
+    }
+    play.and_then(|p| p.playlist_id.as_deref()).map(|id| format!("{base}/playlist?list={id}")).unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -117,6 +215,8 @@ pub struct Header {
     pub radio: Option<Play>,
     /// Albums and playlists: play them shuffled (the Shuffle button).
     pub shuffle: Option<Play>,
+    /// The page's ⋮ menu (right-click the header).
+    pub menu: Vec<MenuItem>,
 }
 
 /// A filter chip above Home ("Relax", "Workout"…).
@@ -523,18 +623,19 @@ fn category_item(r: &Value) -> Option<Item> {
 
 /// One entry of a shelf, or None for kinds the UI doesn't show.
 fn item(v: &Value) -> Option<Item> {
-    let item = if let Some(r) = v.get("musicTwoRowItemRenderer") {
-        two_row_item(r)
+    let (mut item, r) = if let Some(r) = v.get("musicTwoRowItemRenderer") {
+        (two_row_item(r), r)
     } else if let Some(r) = v.get("musicResponsiveListItemRenderer") {
-        list_item(r)
+        (list_item(r), r)
     } else if let Some(r) = v.get("musicNavigationButtonRenderer") {
         return category_item(r);
     } else if let Some(r) = v.get("lockupViewModel") {
-        lockup_item(r)
+        (lockup_item(r), r)
     } else {
         crate::debug!("Parser: skipped an item of an unknown kind: {}", keys(v));
         return None;
     };
+    item.menu = menu(r, &link_of(item.play.as_ref(), item.open.as_ref()));
     (!item.title.is_empty() && (item.open.is_some() || item.play.is_some())).then_some(item)
 }
 
@@ -707,6 +808,8 @@ fn header(data: &Value, browse_id: &str) -> Option<Header> {
         let listeners = h.get("monthlyListenerCount").map(text).unwrap_or_default();
         header.details = [subscribers, listeners].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" • ");
     }
+    let target = Browse { browse_id: browse_id.to_string(), params: None, kind: header.kind.clone() };
+    header.menu = menu(h, &link_of(None, Some(&target)));
     // Trailing " • " left over from YouTube's separators.
     while header.subtitle.last().is_some_and(|r| r.text.trim() == "•" || r.text.trim().is_empty()) {
         header.subtitle.pop();
@@ -884,6 +987,8 @@ fn top_result(c: &Value) -> Option<TopResult> {
     if item.title.is_empty() || (item.open.is_none() && item.play.is_none()) {
         return None;
     }
+    let mut item = item;
+    item.menu = menu(c, &link_of(item.play.as_ref(), item.open.as_ref()));
     let (items, _) = items(c.get("contents"));
     Some(TopResult { item, items })
 }
@@ -1349,6 +1454,37 @@ mod tests {
         assert_eq!(first.replies.as_deref(), Some("REPLIES"));
         assert_eq!(first.avatar, "https://yt3.ggpht.com/abc=s88");
         assert_eq!(c.continuation.as_deref(), Some("MORE"));
+    }
+
+    #[test]
+    fn item_menus_keep_what_the_app_can_do() {
+        let data = json!({ "musicTwoRowItemRenderer": {
+            "title": { "runs": [{ "text": "Discovery" }] },
+            "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_abc",
+                "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" } } } },
+            "menu": { "menuRenderer": { "items": [
+                { "menuNavigationItemRenderer": { "text": { "runs": [{ "text": "Shuffle play" }] }, "icon": { "iconType": "MUSIC_SHUFFLE" },
+                    "navigationEndpoint": { "watchPlaylistEndpoint": { "playlistId": "OLAK5uy_x", "params": "wAEB8gECKAE%3D" } } } },
+                { "menuServiceItemRenderer": { "text": { "runs": [{ "text": "Play next" }] }, "icon": { "iconType": "QUEUE_PLAY_NEXT" },
+                    "serviceEndpoint": { "clickTrackingParams": "x", "queueAddEndpoint": { "queueTarget": { "playlistId": "OLAK5uy_x" } } } } },
+                { "menuServiceItemDownloadRenderer": { "serviceEndpoint": { "offlinePlaylistEndpoint": {} } } },
+                { "menuNavigationItemRenderer": { "text": { "runs": [{ "text": "Save to playlist" }] },
+                    "navigationEndpoint": { "addToPlaylistEndpoint": { "playlistId": "OLAK5uy_x" } } } },
+                { "menuNavigationItemRenderer": { "text": { "runs": [{ "text": "Share" }] }, "icon": { "iconType": "SHARE" },
+                    "navigationEndpoint": { "shareEntityEndpoint": { "serializedShareEntity": "x" } } } },
+                { "toggleMenuServiceItemRenderer": { "defaultText": { "runs": [{ "text": "Save to library" }] },
+                    "defaultIcon": { "iconType": "BOOKMARK_BORDER" },
+                    "defaultServiceEndpoint": { "likeEndpoint": { "status": "LIKE", "target": { "playlistId": "OLAK5uy_x" } } } } }
+            ] } }
+        } });
+        let it = item(&data).unwrap();
+        let actions: Vec<&str> = it.menu.iter().map(|m| m.action.as_str()).collect();
+        assert_eq!(actions, vec!["play", "service", "link", "service"]);
+        assert_eq!(it.menu[2].link, "https://music.youtube.com/browse/MPREb_abc");
+        // Only the endpoint itself goes back, without its tracking data.
+        assert_eq!(it.menu[1].endpoint, Some(json!({ "queueAddEndpoint": { "queueTarget": { "playlistId": "OLAK5uy_x" } } })));
+        assert_eq!(link_of(Some(&Play { video_id: Some("abcdefghijk".into()), playlist_id: None, params: None }), None),
+            "https://music.youtube.com/watch?v=abcdefghijk");
     }
 
     #[test]

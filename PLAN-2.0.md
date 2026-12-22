@@ -177,7 +177,7 @@ reusing them.
 | Now playing | Big cover; tabs: Up next (queue, chips, click to play), Lyrics (best of LRCLIB / LastWave, YouTube Music as fallback, source named above them), Comments (from the API), Related | ✅ |
 | Debug | Console (live log, including system info) and engine controls | ✅ debug builds only |
 | History | ✅ Sidebar page (under Explore): what you played, by day; signed out, a Sign in button. Replaces Speed dial's History button | ✅ |
-| Library | Playlists, albums, artists, liked songs | Later (after 2.0.0) |
+| Library | Playlists, albums, artists, liked songs | Later (PLAN-2.1.md) |
 
 ✅ **Clicking a shelf item:** clicking its title or artwork opens its page;
 hovering shows a Play button that plays it straight away. ✅ Clicking an
@@ -279,4 +279,4 @@ Planned above but not in the code yet:
 
 ## Open questions ❓
 
-None right now. Add new ones here as they come up.
+None right now. YouTube Music settings in the app's Settings are planned for 2.1 (PLAN-2.1.md). Add new ones here as they come up.

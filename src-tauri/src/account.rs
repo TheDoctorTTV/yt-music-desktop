@@ -29,6 +29,7 @@ pub fn open_sign_in(app: &AppHandle) -> tauri::Result<()> {
     let done = app.clone();
     let popups = app.clone();
     WebviewWindowBuilder::new(app, "signin", WebviewUrl::External(Url::parse(SIGN_IN_URL).expect("valid URL")))
+        .devtools(false)
         .title("Sign in – YouTube Music Desktop")
         .inner_size(480.0, 700.0)
         .center()

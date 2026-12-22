@@ -49,6 +49,14 @@ new empty `[Unreleased]` above it.
   plays or pauses.
 - The volume and the window size are remembered; the speaker icon shows
   the volume level.
+- The player bar's buttons, chips, Refresh and search animate: play/pause morphs, like and dislike
+  pop, repeat and shuffle turn, the speaker's waves follow the volume, and
+  a new song slides in. Off with the system's reduce-motion setting.
+- Right-click a song, album, playlist or artist for its menu, as in
+  YouTube Music: Play next, Add to queue, Shuffle play, Start mix, Go to
+  artist or album, Save to library, Not interested, Remove from history,
+  Pin to Speed dial, Copy link. The web page's own menu and shortcuts
+  (reload, inspect, save image…) are gone.
 - Audio only: YouTube Music is kept in Song mode and asked for audio-only
   streams, and a video that plays anyway uses the lowest quality, so the
   hidden player isn't decoding video. Ads are played: the player bar says

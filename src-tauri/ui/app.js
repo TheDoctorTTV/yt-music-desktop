@@ -38,6 +38,9 @@ const ICONS = {
   // wave, Tabler's volume-2), volume-high (two waves, Tabler's volume).
   "volume-high": '<path d="M15 8a5 5 0 0 1 0 8"/><path d="M17.7 5a9 9 0 0 1 0 14"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/>',
   volume: '<path d="M15 8a5 5 0 0 1 0 8"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/>',
+  // One speaker whose waves and ✕ fade in and out with the level (the
+  // player bar's mute button), instead of swapping between three icons.
+  "volume-levels": '<path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/><path class="vw1" d="M15 8a5 5 0 0 1 0 8"/><path class="vw2" d="M17.7 5a9 9 0 0 1 0 14"/><path class="vx" d="M16 10l4 4m0 -4l-4 4"/>',
   "volume-off": '<path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/><path d="M16 10l4 4m0 -4l-4 4"/>',
   repeat: '<path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/>',
   "repeat-once": '<path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/><path d="M11 11l1 -1v4"/>',
@@ -47,6 +50,14 @@ const ICONS = {
   "chevron-up": '<path d="M6 15l6 -6l6 6"/>',
   history: '<path d="M12 8l0 4l2 2"/><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"/>',
   "chevron-down": '<path d="M6 9l6 6l6 -6"/>',
+  // Right-click menu entries.
+  "playlist-add": '<path d="M19 8h-14"/><path d="M5 12h9"/><path d="M11 16h-6"/><path d="M15 16h6"/><path d="M18 13v6"/>',
+  link: '<path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/>',
+  pin: '<path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/>',
+  bookmark: '<path d="M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4z"/>',
+  ban: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M5.7 5.7l12.6 12.6"/>',
+  "user-plus": '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M16 19h6"/><path d="M19 16v6"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4"/>',
+  check: '<path d="M5 12l5 5l10 -10"/>',
   heart: '<path d="M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572"/>',
   "circle-check": '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/>',
   message: '<path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1"/>',
@@ -477,6 +488,7 @@ function h(tag, attrs = {}, ...children) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "class") el.className = v;
     else if (k === "icon") drawIcon(el, v);
+    else if (k === "menu") el._menu = v; // { title, menu: [...] } for the right-click menu
     else el.setAttribute(k, v === true ? "" : v);
   }
   for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
@@ -529,7 +541,7 @@ function playButton(item, cls) {
 }
 
 function card(item) {
-  return h("div", { class: `card${item.round ? " round" : ""}` },
+  return h("div", { class: `card${item.round ? " round" : ""}`, menu: item },
     h("div", { class: "cover", onclick: () => activate(item) },
       picture(item.thumbnail, iconFor(item)), playButton(item, "cover-play")),
     h("button", { class: "card-title", title: item.title, onclick: () => activate(item) }, item.title),
@@ -571,7 +583,7 @@ function speedDial(items) {
 
 /** A Speed dial tile: square picture with the title on it, as in YouTube Music. */
 function dialCard(item) {
-  return h("div", { class: `card dial${item.round ? " round" : ""}` },
+  return h("div", { class: `card dial${item.round ? " round" : ""}`, menu: item },
     h("div", { class: "cover", title: item.title, onclick: () => activate(item) },
       picture(item.thumbnail, iconFor(item)),
       h("span", { class: "dial-title" }, item.title),
@@ -587,6 +599,7 @@ function songRow(item, numbered) {
   return h("div", {
     class: `song${item.unavailable ? " unavailable" : ""}`,
     "data-video": item.play?.videoId || null,
+    menu: item,
     onclick: () => activate(item),
   },
   lead,
@@ -651,7 +664,7 @@ function heroEl(header) {
     ? h("p", { class: "hero-desc", title: "Show more", onclick: (e) => e.currentTarget.classList.toggle("open") }, header.description)
     : null;
   if (header.kind === "artist") {
-    const hero = h("div", { class: "hero artist" },
+    const hero = h("div", { class: "hero artist", menu: header },
       h("div", { class: "hero-text" },
         h("h1", {}, header.title),
         header.details ? h("div", { class: "hero-details" }, header.details) : null,
@@ -659,7 +672,7 @@ function heroEl(header) {
     if (header.thumbnail) hero.style.backgroundImage = `url("${header.thumbnail.replace(/"/g, "%22")}")`;
     return hero;
   }
-  return h("div", { class: "hero" },
+  return h("div", { class: "hero", menu: header },
     h("div", { class: "hero-art" }, picture(header.thumbnail, header.kind === "album" ? "disc" : "playlist")),
     h("div", { class: "hero-text" },
       header.subtitle.length ? h("div", { class: "hero-kind runs" }, runs(header.subtitle)) : null,
@@ -737,6 +750,8 @@ async function loadFeed(name, force = false) {
   if (f.busy) { if (force) f.again = true; return; }
   f.loaded = false;
   feed.replaceChildren(stateEl("loading"));
+  const refresh = $(`[data-refresh="${name}"]`);
+  refresh?.classList.add("busy");
   // Pages come from the API in Rust: no need to wait for the engine page.
   f.busy = true;
   const asked = ms();
@@ -758,6 +773,7 @@ async function loadFeed(name, force = false) {
     feed.replaceChildren(stateEl("error", `Couldn't load ${FEED_NAMES[name] || name}: ${e}`, () => loadFeed(name, true)));
   } finally {
     f.busy = false;
+    refresh?.classList.remove("busy");
     if (f.again) { f.again = false; loadFeed(name, true); }
   }
 }
@@ -867,7 +883,7 @@ function topResultEl(top) {
   return h("section", { class: "shelf" },
     h("div", { class: "shelf-head" }, h("div", {}, h("h3", {}, "Top result"))),
     h("div", { class: "top-result" },
-      h("div", { class: `top-card${it.round ? " round" : ""}`, onclick: () => activate(it) },
+      h("div", { class: `top-card${it.round ? " round" : ""}`, onclick: () => activate(it), menu: it },
         h("div", { class: "top-art" }, picture(it.thumbnail, iconFor(it))),
         h("div", { class: "top-text" },
           h("div", { class: "top-title", title: it.title }, it.title),
@@ -918,7 +934,7 @@ function drawSuggest(typed, answer) {
     h("div", { class: "sg sg-query" }, h("span", { class: "sg-icon", icon: "search" }), highlight(q, typed)),
     () => searchFor(q)));
   const items = answer.items.map((it) => option(
-    h("div", { class: "sg sg-item" },
+    h("div", { class: "sg sg-item", menu: it },
       h("div", { class: `thumb${it.round ? " round" : ""}` }, picture(it.thumbnail, iconFor(it))),
       h("div", { class: "song-text" },
         h("div", { class: "song-title" }, it.title),
@@ -926,6 +942,11 @@ function drawSuggest(typed, answer) {
     () => { closeSuggest(); $("#search-input").blur(); activate(it); }));
   box.replaceChildren(...queries, queries.length && items.length ? h("div", { class: "sg-sep" }) : null, ...items);
   const open = search.options.length > 0;
+  // Opening: the panel drops in under the box.
+  if (open && box.hidden) {
+    motion(box, [{ opacity: 0, transform: "translateY(-6px) scale(.98)" }, { opacity: 1, transform: "none" }],
+      { duration: 220, easing: EASE });
+  }
   box.hidden = !open;
   $("#search-input").setAttribute("aria-expanded", String(open));
 }
@@ -1005,6 +1026,17 @@ function wireSearch() {
   });
 }
 
+/** Any chip (Home's moods, search filters, Up next, comment sorts) pops
+    when clicked, and the chosen one takes the accent right away. */
+function wireChips() {
+  document.addEventListener("click", (e) => {
+    const chip = e.target.closest?.(".chip");
+    if (!chip || chip.disabled) return;
+    motion(chip, [{ transform: "scale(.92)" }, { transform: "scale(1.06)", offset: 0.5 }, { transform: "none" }],
+      { duration: 360, easing: EASE });
+  }, true);
+}
+
 function wireMusic() {
   $("#view-back").addEventListener("click", goBack);
   $$("[data-refresh]").forEach((b) => b.addEventListener("click", () => loadFeed(b.dataset.refresh, true)));
@@ -1023,13 +1055,53 @@ function engineChanged(previous) {
 }
 
 /* ================================================================ player bar */
-/** The speaker shows the level: muted, one wave below half, two from half up. */
+/** The speaker shows the level: muted (✕), one wave below half, two from
+    half up. The waves grow and fade (CSS on data-level) instead of the
+    icon being swapped. */
 function drawVolumeIcon(volume) {
   const mute = $("#btn-mute");
-  const icon = volume <= 0 ? "volume-off" : volume < 0.5 ? "volume" : "volume-high";
-  if (mute.dataset.icon !== icon) drawIcon(mute, icon);
-  mute.title = icon === "volume-off" ? "Unmute" : "Mute";
+  if (mute.dataset.icon !== "volume-levels") drawIcon(mute, "volume-levels");
+  const level = volume <= 0 ? "0" : volume < 0.5 ? "1" : "2";
+  mute.dataset.level = level;
+  mute.title = level === "0" ? "Unmute" : "Mute";
 }
+
+/* ------------------------------------------------ control animations
+   Small, quick and alike, so the player bar feels like one thing: icons
+   that change cross-fade and turn (play/pause, repeat once), switches
+   that turn on pop or move (like, dislike, shuffle, repeat), prev/next
+   nudge the way they go, and a new song's title and cover slide in. All
+   of it is off with the system's "reduce motion". */
+const EASE = "cubic-bezier(.2,.9,.25,1)";
+const SPRING = "cubic-bezier(.3,1.6,.5,1)";
+/** el.animate, unless the system asks for less motion. */
+const motion = (el, frames, options) => (el && !reduceMotion() ? el.animate(frames, options) : null);
+
+/** Changes a button's icon with a cross-fade: the old one shrinks away
+    while the new one grows in, in the same spot. `turn` adds a quarter turn. */
+function swapIcon(el, name, turn = 0) {
+  if (el.dataset.icon === name) return;
+  const old = el.querySelector("svg");
+  if (!old || reduceMotion()) { drawIcon(el, name); return; }
+  el.dataset.icon = name;
+  el.insertAdjacentHTML("beforeend", svg(name));
+  const fresh = el.lastElementChild;
+  old.style.gridArea = fresh.style.gridArea = "1 / 1";
+  old.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `scale(.4) rotate(${turn}deg)` }],
+    { duration: 160, easing: "ease-in", fill: "forwards" }).onfinish = () => old.remove();
+  fresh.animate([{ opacity: 0, transform: `scale(.4) rotate(${-turn}deg)` }, { opacity: 1, transform: "none" }],
+    { duration: 280, easing: SPRING });
+}
+
+/** A switch turned on: a quick grow and tilt. */
+const pop = (el, tilt = 0) => motion(el?.querySelector("svg"),
+  [{ transform: "none" }, { transform: `scale(1.35) rotate(${tilt}deg)`, offset: 0.4 }, { transform: "none" }],
+  { duration: 420, easing: EASE });
+
+/** prev/next: the arrow nudges the way it goes. */
+const nudge = (el, dx) => motion(el?.querySelector("svg"),
+  [{ transform: "none" }, { transform: `translateX(${dx}px)`, offset: 0.35 }, { transform: "none" }],
+  { duration: 300, easing: EASE });
 
 function renderPlayer(s) {
   const songChanged = (player?.id || "") !== (s.id || "");
@@ -1044,6 +1116,13 @@ function renderPlayer(s) {
     renderAccount();
   }
   const has = !!s.id;
+  // A new song (or none): its title and cover slide in.
+  if (songChanged) {
+    motion($(".np-text"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+      { duration: 320, easing: EASE });
+    motion($("#np-art"), [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "none" }],
+      { duration: 320, easing: EASE });
+  }
   $("#np-title").textContent = has ? s.title || "Unknown title" : "Nothing playing";
   // Artist and album names open their pages, when the engine knows them.
   const byline = has ? JSON.stringify([s.artist, s.links]) : "";
@@ -1067,6 +1146,12 @@ function renderPlayer(s) {
 
   // Like/dislike: only for a song, signed in (YouTube Music asks to sign in otherwise).
   $("#np-like").hidden = !(has && engine.signedIn === true);
+  // Liking or disliking this song (not a new song that's already liked) pops.
+  if (!songChanged && renderPlayer.like !== undefined && renderPlayer.like !== s.like) {
+    if (s.like === "LIKE") pop($("#btn-like"), -14);
+    if (s.like === "DISLIKE") pop($("#btn-dislike"), 14);
+  }
+  renderPlayer.like = s.like;
   $("#btn-like").classList.toggle("on", s.like === "LIKE");
   $("#btn-dislike").classList.toggle("on", s.like === "DISLIKE");
   $("#btn-like").title = s.like === "LIKE" ? "Remove like" : "Like";
@@ -1075,9 +1160,20 @@ function renderPlayer(s) {
   // Repeat cycles off → all → one, as YouTube Music's own button does.
   const repeat = $("#btn-repeat");
   const repeatIcon = s.repeat === "ONE" ? "repeat-once" : "repeat";
-  if (repeat.dataset.icon !== repeatIcon) drawIcon(repeat, repeatIcon);
+  // Each step of repeat turns the arrows once around.
+  if (renderPlayer.repeat !== undefined && renderPlayer.repeat !== s.repeat) {
+    if (repeat.dataset.icon !== repeatIcon) swapIcon(repeat, repeatIcon, 180);
+    else motion(repeat.querySelector("svg"), [{ transform: "rotate(-180deg)" }, { transform: "none" }], { duration: 420, easing: EASE });
+  } else if (repeat.dataset.icon !== repeatIcon) drawIcon(repeat, repeatIcon);
+  renderPlayer.repeat = s.repeat;
   repeat.classList.toggle("on", s.repeat === "ALL" || s.repeat === "ONE");
   repeat.title = { ALL: "Repeat all", ONE: "Repeat one" }[s.repeat] || "Repeat off";
+  // Shuffle turned on or off: the arrows cross over each other.
+  if (renderPlayer.shuffle !== undefined && renderPlayer.shuffle !== !!s.shuffle) {
+    motion($("#btn-shuffle svg"), [{ transform: "none" }, { transform: "scaleY(-1)", offset: 0.5 }, { transform: "none" }],
+      { duration: 420, easing: EASE });
+  }
+  renderPlayer.shuffle = !!s.shuffle;
   $("#btn-shuffle").classList.toggle("on", !!s.shuffle);
   ["#btn-repeat", "#btn-shuffle", "#btn-dismiss"].forEach((sel) => { $(sel).disabled = !s.available; });
 
@@ -1093,7 +1189,7 @@ function renderPlayer(s) {
 
   const playing = s.status === "Playing";
   const play = $("#btn-play");
-  if (play.dataset.icon !== (playing ? "pause" : "play")) drawIcon(play, playing ? "pause" : "play");
+  swapIcon(play, playing ? "pause" : "play");
   play.title = playing ? "Pause" : "Play";
   ["#btn-play", "#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = !s.available; });
   // Ads are played, not skipped (as in YouTube Music without Premium): the
@@ -1121,7 +1217,9 @@ function renderPlayer(s) {
 
 function wirePlayer() {
   $("#btn-play").addEventListener("click", () => call("player_command", { action: "toggle" }));
-  $("#btn-dismiss").addEventListener("click", () => {
+  $("#btn-dismiss").addEventListener("click", (e) => {
+    motion(e.currentTarget.querySelector("svg"), [{ transform: "none" }, { transform: "rotate(90deg) scale(.7)" }, { transform: "none" }],
+      { duration: 360, easing: EASE });
     closeNow();
     call("player_command", { action: "dismiss" });
   });
@@ -1154,8 +1252,8 @@ function wirePlayer() {
     if (tab) showNowTab(tab.dataset.tab);
   });
   window.addEventListener("resize", () => placeNowInd(false));
-  $("#btn-prev").addEventListener("click", () => call("player_command", { action: "previous" }));
-  $("#btn-next").addEventListener("click", () => call("player_command", { action: "next" }));
+  $("#btn-prev").addEventListener("click", (e) => { nudge(e.currentTarget, -4); call("player_command", { action: "previous" }); });
+  $("#btn-next").addEventListener("click", (e) => { nudge(e.currentTarget, 4); call("player_command", { action: "next" }); });
 
   // Seek: follow the drag locally, send once on release.
   const seek = $("#seek");
@@ -1180,6 +1278,20 @@ function wirePlayer() {
   });
   vol.addEventListener("change", () => call("player_command", { action: "volume", value: Number(vol.value) }));
 
+  // An app, not a web page: no browser shortcuts (reload, print, save,
+  // find in page, view source, zoom, the inspector). The inspector
+  // (Ctrl+Shift+I) is only in development builds (app.rs .devtools).
+  document.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    const browser = key === "f5" || key === "f7" || key === "f12" || key === "f3"
+      || (ctrl && ["r", "p", "s", "u", "g", "o", "n", "t", "w", "j", "+", "=", "-", "0"].includes(key))
+      || (ctrl && e.shiftKey && ["i", "j", "c", "r", "delete"].includes(key))
+      || (e.altKey && (key === "arrowright" || key === "home"));
+    const inspector = key === "f12" || (ctrl && e.shiftKey && key === "i");
+    if (browser && !(info.debug && inspector)) e.preventDefault();
+  }, true);
+
   // Space plays/pauses unless you're typing; Ctrl+Q quits.
   document.addEventListener("keydown", (e) => {
     const typing = e.target instanceof HTMLInputElement && !["range", "checkbox", "radio"].includes(e.target.type);
@@ -1195,6 +1307,124 @@ function wirePlayer() {
       call("quit");
     }
   });
+}
+
+/* ================================================================ right-click menu
+   An app, not a web page: the browser's own menu (Back, Reload, Open image
+   in new window, Copy image address, Inspect…) never opens. Instead,
+   right-clicking a song, album, playlist, artist or a page's header opens
+   its menu as YouTube Music has it (music.rs `menu`), with only what the
+   app can do: Shuffle play, Start mix, Play next, Add to queue, Go to
+   artist/album, Save to library, Not interested, Remove from history,
+   Pin to Speed dial, Subscribe, Copy link. Play next and the like are done
+   by YouTube Music's own app in the engine (commands::menu_action). */
+const MENU_ICONS = {
+  MUSIC_SHUFFLE: "shuffle", MIX: "radio", QUEUE_PLAY_NEXT: "next", ADD_TO_REMOTE_QUEUE: "playlist-add",
+  ARTIST: "user", ALBUM: "disc", BROADCAST: "radio", PEOPLE_GROUP: "user", SHARE: "link",
+  KEEP: "pin", KEEP_OFF: "pin", BOOKMARK_BORDER: "bookmark", BOOKMARK: "bookmark", ADD_CIRCLE: "bookmark",
+  FAVORITE: "heart", UNFAVORITE: "heart", NOT_INTERESTED: "ban", VISIBILITY_OFF: "ban",
+  REMOVE_FROM_HISTORY: "history", SUBSCRIBE: "user-plus", CHECK: "check",
+};
+/** What to say once YouTube Music has it (by the entry's icon); else its own text. */
+const MENU_DONE = {
+  QUEUE_PLAY_NEXT: "Plays next", ADD_TO_REMOTE_QUEUE: "Added to the queue", KEEP: "Pinned to Speed dial",
+  KEEP_OFF: "Unpinned from Speed dial", NOT_INTERESTED: "Got it: you'll see less like this",
+  REMOVE_FROM_HISTORY: "Removed from history", FAVORITE: "Added to liked songs", UNFAVORITE: "Removed from liked songs",
+};
+let ctx = null; // the open menu: { panel, target }
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = h("textarea", { style: "position:fixed;opacity:0" });
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+}
+
+function openMenu(target, x, y) {
+  closeMenu();
+  const data = target._menu;
+  const entries = data?.menu || [];
+  if (!entries.length) return;
+  const panel = h("div", { class: "ctx-menu", role: "menu" },
+    data.title ? h("div", { class: "ctx-title" }, data.title) : null,
+    entries.map((entry) => h("button", {
+      class: "ctx-item", role: "menuitem",
+      onclick: () => { closeMenu(); runMenu(entry, target); },
+    }, h("span", { class: "ctx-icon", icon: MENU_ICONS[entry.icon] || "music" }), entry.text)));
+  document.body.append(panel);
+  // At the pointer, kept inside the window; it grows from that corner.
+  const r = panel.getBoundingClientRect();
+  const left = Math.max(8, Math.min(x, innerWidth - r.width - 8));
+  const top = Math.max(8, Math.min(y, innerHeight - r.height - 8));
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+  panel.style.transformOrigin = `${x - left}px ${y - top}px`;
+  motion(panel, [{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: EASE });
+  target.classList.add("ctx-on");
+  ctx = { panel, target };
+}
+
+function closeMenu() {
+  if (!ctx) return;
+  const { panel, target } = ctx;
+  ctx = null;
+  target.classList.remove("ctx-on");
+  const fade = motion(panel, [{ opacity: 1 }, { opacity: 0, transform: "scale(.96)" }], { duration: 120, easing: "ease-in" });
+  if (fade) fade.onfinish = () => panel.remove(); else panel.remove();
+}
+
+async function runMenu(entry, target) {
+  if (entry.action === "play") play(entry.play);
+  else if (entry.action === "open") openView(entry.open);
+  else if (entry.action === "link") { await copyText(entry.link); toast("Link copied"); }
+  else if (entry.action === "service") {
+    try {
+      await invoke("menu_action", { endpoint: entry.endpoint });
+    } catch (e) {
+      toast(`Couldn't do that: ${e}`, true);
+      return;
+    }
+    toast(MENU_DONE[entry.icon] || entry.text);
+    // Gone from where it was shown: it leaves the list.
+    if (entry.icon === "REMOVE_FROM_HISTORY" || entry.icon === "NOT_INTERESTED") {
+      const away = motion(target, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.92)" }],
+        { duration: 220, easing: "ease-in", fill: "forwards" });
+      if (away) away.onfinish = () => target.remove(); else target.remove();
+    }
+    // Speed dial changed: Home loads it again next time.
+    if (entry.icon === "KEEP" || entry.icon === "KEEP_OFF") FEEDS.home.loaded = false;
+  }
+}
+
+function wireMenus() {
+  document.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    let el = e.target;
+    while (el && !el._menu) el = el.parentElement;
+    if (el) openMenu(el, e.clientX, e.clientY);
+    else closeMenu();
+  }, true);
+  document.addEventListener("pointerdown", (e) => { if (ctx && !ctx.panel.contains(e.target)) closeMenu(); }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!ctx) return;
+    const items = [...ctx.panel.querySelectorAll(".ctx-item")];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      items[(at + step + items.length) % items.length]?.focus();
+    }
+  }, true);
+  // Scrolling the page (not the menu), resizing or leaving the window closes it.
+  window.addEventListener("wheel", (e) => { if (ctx && !ctx.panel.contains(e.target)) closeMenu(); }, { passive: true });
+  for (const type of ["resize", "blur"]) window.addEventListener(type, closeMenu);
 }
 
 /* ================================================================ release notes
@@ -1627,7 +1857,7 @@ function openNow() {
   now._closing = null;
   if (!now.hidden) return;
   now.hidden = false;
-  drawIcon($("#btn-expand"), "chevron-down");
+  $("#btn-expand").classList.add("open"); // the chevron turns over (CSS)
   $("#btn-expand").title = "Close the player";
   renderNowCover();
   showNowTab(nowTab);
@@ -1641,7 +1871,7 @@ function openNow() {
 function closeNow() {
   const now = $("#now");
   if (now.hidden || now._closing) return;
-  drawIcon($("#btn-expand"), "chevron-up");
+  $("#btn-expand").classList.remove("open");
   $("#btn-expand").title = "Open the player";
   setLyricsOpen(false);
   if (reduceMotion()) { now.hidden = true; return; }
@@ -2043,6 +2273,8 @@ async function start() {
   wirePlayer();
   wireMusic();
   wireSearch();
+  wireChips();
+  wireMenus();
   wireReleaseNotes();
   // First, before anything else is awaited: Home doesn't depend on it.
   loadFeed("home");

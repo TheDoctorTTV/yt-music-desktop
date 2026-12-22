@@ -150,6 +150,27 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   `ad-showing` during one: the player bar shows "Ad", seeking and skipping
   are disabled (and refused by `player_command`), the quality is left alone
   and synced lyrics hold still. The desktop media controls aren't blocked.
+- **Right-click menu.** The browser's own menu (Back, Reload, Open image in
+  new window, Copy image address, Inspect…) never opens, and browser
+  shortcuts (reload, print, save, find, zoom, view source) do nothing. The
+  web inspector exists only in development builds (cargo's debug profile,
+  `./run-local.sh`; `.devtools(cfg!(debug_assertions))`), opened with
+  Ctrl+Shift+I. Right-clicking a song, album, playlist, artist, search
+  suggestion, the top result or a page's header opens its menu as YouTube
+  Music has it (`music::menu`, from each item's `menuRenderer` or a Speed
+  dial tile's `menuPopupRenderer`), keeping only what the app can do:
+  - play: Shuffle play, Start mix; open: Go to artist/album/podcast, View
+    song credits; Copy link (instead of Share: the item's
+    music.youtube.com address);
+  - done by YouTube Music's own app in the engine, as its menu does
+    (`commands::menu_action` → `player::service`, the `yt-service-request`
+    action): Play next, Add to queue, Save to library, Add to liked songs,
+    Not interested, Remove from history, Pin to Speed dial, Subscribe. Only
+    those endpoint kinds (`music::SERVICE_ENDPOINTS`) are accepted, as one
+    object, without YouTube's tracking data.
+  - Left out: Download, Save to playlist, Edit/Delete playlist, Report.
+  A message confirms each one; Not interested and Remove from history take
+  the item off the page.
 - **Untrusted data:** everything from YouTube is drawn as text, never HTML.
   IDs are checked before they go back to the engine, and pictures only come
   from Google's image hosts (`player::allowed_image_url`).
@@ -300,6 +321,20 @@ WebKit doesn't register a second media player next to ours.
   `style.css` (stroke width 2, round caps and joins). To add one, copy the
   paths from `icons/outline/<name>.svg` in that repo into `ICONS`, then use
   `<span data-icon="name">`.
+
+- **Animations** are short (about 0.2–0.4 s), use the same easing
+  (`cubic-bezier(.2,.9,.25,1)`, and a springy one for presses and icons
+  growing in) and are all off with the system's "reduce motion"
+  (`motion()` in `app.js`, a media query in `style.css`). In the player
+  bar: buttons dip when pressed and spring back; play/pause and repeat's
+  icons cross-fade and turn (`swapIcon`); like and dislike fill in and pop;
+  repeat's arrows turn once around per step; shuffle's arrows cross over;
+  prev/next nudge the way they go; the speaker's waves and ✕ grow and fade
+  with the volume (one `volume-levels` icon, `data-level`); ⌃ turns over
+  into ⌄; ✕ turns as it closes the player; a new song's title and cover
+  slide in. Elsewhere: chips pop when clicked, Refresh's arrows spin while
+  the page loads, the search box widens a little while you type and its
+  suggestions drop in, and the right-click menu grows from the pointer.
 
 ## Linux display and GPU rendering
 

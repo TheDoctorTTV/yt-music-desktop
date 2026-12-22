@@ -223,6 +223,21 @@ pub async fn comments_more(app: AppHandle, api: State<'_, Arc<Api>>, continuatio
     Ok(music::comments(&data))
 }
 
+/// A right-click menu entry that YouTube Music's app does (play next, add
+/// to queue, not interested, remove from history, pin, save, like,
+/// subscribe). Only one of music::SERVICE_ENDPOINTS, with an object inside,
+/// is accepted: the page can't send anything else into the engine.
+#[tauri::command]
+pub fn menu_action(hub: State<'_, Arc<Hub>>, endpoint: serde_json::Value) -> Result<(), String> {
+    let only = endpoint.as_object().filter(|o| o.len() == 1).ok_or("Not a menu action")?;
+    let (key, inner) = only.iter().next().ok_or("Not a menu action")?;
+    if !music::SERVICE_ENDPOINTS.contains(&key.as_str()) || !inner.is_object() {
+        return Err("Not a menu action".into());
+    }
+    player::service(&hub.engine, &endpoint);
+    Ok(())
+}
+
 /// The engine's queue, for the Now playing view's Up next tab. Changes
 /// arrive as the "queue" event.
 #[tauri::command]

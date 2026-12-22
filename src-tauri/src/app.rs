@@ -58,6 +58,7 @@ pub fn run() {
             commands::lyrics_panel,
             commands::comments,
             commands::comments_more,
+            commands::menu_action,
             commands::play,
             commands::get_queue,
             commands::get_settings,
@@ -138,6 +139,9 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     let links = app.clone();
     let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        // The web inspector only in development builds (cargo's debug
+        // profile, ./run-local.sh), opened with Ctrl+Shift+I; never in a release.
+        .devtools(cfg!(debug_assertions))
         .title("YouTube Music Desktop")
         // Logical pixels, so the scale doesn't matter (window_size.rs).
         .inner_size(width, height)
@@ -168,6 +172,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         None => Url::parse(player::HOME).expect("valid URL"),
     };
     let engine = WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(start.clone()))
+        .devtools(cfg!(debug_assertions))
         .title("YouTube Music engine")
         .inner_size(1200.0, 800.0)
         .visible(false)
