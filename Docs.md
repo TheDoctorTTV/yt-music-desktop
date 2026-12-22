@@ -721,7 +721,9 @@ they would never update to 2.0.0.
 | apt | `/etc/apt/sources.list.d/ytmdesktop.sources`, `/etc/apt/keyrings/ytmdesktop.asc` |
 | dnf | `/etc/yum.repos.d/ytmdesktop.repo`, `/etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop` |
 
-Run it again with or without `beta` to switch, or with `remove` to undo it:
+If the normal repository is still empty, it says so and gives the `beta`
+command. Run it again with or without `beta` to switch, or with `remove` to
+undo it:
 
 ```sh
 curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s remove

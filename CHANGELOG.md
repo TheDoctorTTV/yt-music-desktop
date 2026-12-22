@@ -12,6 +12,8 @@ new empty `[Unreleased]` above it.
 ### Fixed
 - Windows: Home could fail to load when the app started ("state not
   managed for field `api`").
+- Fedora, Debian and Ubuntu: `add-repo.sh` now says so when there are only
+  pre-releases, instead of giving an install command that fails.
 
 ## [2.0.0-beta4] - 2026-12-22
 

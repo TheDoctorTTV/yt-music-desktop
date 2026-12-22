@@ -19,17 +19,24 @@ set -euo pipefail
 url='@URL@'
 fingerprint='@FINGERPRINT@'
 
+# download <path on the site> <file>
+download() {
+  if command -v curl >/dev/null; then
+    curl --fail --silent --show-error --location -o "$2" "$url/$1"
+  else
+    wget -q -O "$2" "$url/$1"
+  fi
+}
+
 # download_key <file>
 download_key() {
-  if command -v curl >/dev/null; then
-    curl --fail --silent --show-error --location -o "$1" "$url/key.asc"
-  else
-    wget -q -O "$1" "$url/key.asc"
-  fi
+  download key.asc "$1"
   chmod 644 "$1"
 }
 
-# Each takes stable, beta or remove.
+# Each takes stable, beta or remove. They set $next to the install command, and
+# $empty to yes if the repository has no package yet (not if that can't be
+# checked, such as without a connection).
 
 setup_pacman() {
   local conf=/etc/pacman.d/ytmdesktop.conf name=ytmdesktop key
@@ -56,7 +63,7 @@ setup_pacman() {
 }
 
 setup_apt() {
-  local sources=/etc/apt/sources.list.d/ytmdesktop.sources key=/etc/apt/keyrings/ytmdesktop.asc
+  local sources=/etc/apt/sources.list.d/ytmdesktop.sources key=/etc/apt/keyrings/ytmdesktop.asc list
   if [[ "$1" == remove ]]; then
     rm -f "$sources" "$key"
     return
@@ -72,11 +79,17 @@ Architectures: amd64
 Signed-By: $key
 EOF
   chmod 644 "$sources"
+
+  list=$(mktemp)
+  if download "deb/dists/$1/main/binary-amd64/Packages" "$list" && [[ ! -s "$list" ]]; then
+    empty=yes
+  fi
+  rm -f "$list"
   next="sudo apt update && sudo apt install yt-music-desktop"
 }
 
 setup_dnf() {
-  local conf=/etc/yum.repos.d/ytmdesktop.repo key=/etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop
+  local conf=/etc/yum.repos.d/ytmdesktop.repo key=/etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop found
   if [[ "$1" == remove ]]; then
     rm -f "$conf" "$key"
     rpmkeys --delete "$fingerprint" 2>/dev/null || true
@@ -96,13 +109,17 @@ EOF
   chmod 644 "$conf"
   # dnf asks about the key once more, for the package list. Answered here, so
   # automatic updates don't stop at that question.
-  dnf -y --disablerepo='*' --enablerepo=ytmdesktop makecache >/dev/null 2>&1 || true
+  if dnf -y --refresh --disablerepo='*' --enablerepo=ytmdesktop makecache >/dev/null 2>&1 \
+    && found=$(dnf -q --disablerepo='*' --enablerepo=ytmdesktop repoquery yt-music-desktop 2>/dev/null) \
+    && [[ -z "$found" ]]; then
+    empty=yes
+  fi
   next="sudo dnf install --refresh yt-music-desktop"
 }
 
 # In a function, so a download that is cut short runs nothing.
 main() {
-  local channel ids manager next=''
+  local channel ids manager next='' empty=no
 
   case "${1:-}" in
     '')          channel=stable ;;
@@ -126,6 +143,10 @@ main() {
   echo
   if [[ "$channel" == remove ]]; then
     echo "Repository removed. The app itself is still installed."
+  elif [[ "$channel" == stable && "$empty" == yes ]]; then
+    echo "Added the $manager repository (stable), but there's no normal release for"
+    echo "your system yet, only pre-releases. To get those, run this again with:"
+    echo "  curl -fsSL $url/add-repo.sh | sudo bash -s beta"
   else
     echo "Added the $manager repository ($channel). Now install or update the app with:"
     echo "  $next"

@@ -9,10 +9,18 @@ Presence.
 ### Linux: install and update with your package manager
 
 For Arch, Ubuntu 24.04+, Debian 13+, Fedora and distros based on them. Add the
-repository once, then the app updates with the rest of your system:
+repository once, then the app updates with the rest of your system.
+
+**Releases** (Ubuntu, Debian and Fedora: from 2.0.0 on)
 
 ```sh
 curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash
+```
+
+**Pre-releases**
+
+```sh
+curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s beta
 ```
 
 Then install the app:
@@ -23,9 +31,7 @@ Then install the app:
 | Ubuntu, Debian | `sudo apt update && sudo apt install yt-music-desktop` |
 | Fedora | `sudo dnf install --refresh yt-music-desktop` |
 
-For pre-releases, end the first line with `sudo bash -s beta` instead. Until
-2.0.0 is out, Ubuntu, Debian and Fedora only have pre-releases. What the
-script does, and how to undo it: [Docs.md](Docs.md#package-repositories).
+What the script does, and how to undo it: [Docs.md](Docs.md#package-repositories).
 
 ### Windows
 
