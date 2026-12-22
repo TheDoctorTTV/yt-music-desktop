@@ -7,6 +7,8 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+## [2.0.0-beta3] - 2026-12-22
+
 ### Added
 - Arch: a pacman repository, so the app updates with `pacman -Syu`. How to
   add it is in the README.
@@ -242,7 +244,8 @@ First stable Qt release. This is the cumulative release changelog from the
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
 
-[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta2...HEAD
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta3...HEAD
+[2.0.0-beta3]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta3
 [2.0.0-beta2]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta2
 [2.0.0-beta1]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta1
 [1.2.0]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v1.2
