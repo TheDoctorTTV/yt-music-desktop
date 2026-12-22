@@ -2546,6 +2546,11 @@ async function start() {
   drawIcons();
   buildThemeGrid();
 
+  // Commands fail until the backend's setup is done, and on Windows this
+  // page can be running before that.
+  await invoke("wait_ready");
+  dlog(`backend ready at ${ms()} ms`);
+
   $$(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
   window.addEventListener("resize", () => placeIndicator(false));
   wireAccount();
@@ -2557,7 +2562,7 @@ async function start() {
   wireChips();
   wireMenus();
   wireReleaseNotes();
-  // First, before anything else is awaited: Home doesn't depend on it.
+  // Before anything else is awaited: Home doesn't depend on it.
   loadFeed("home");
 
   info = await invoke("app_info");

@@ -7,6 +7,12 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+## [2.0.0-beta5] - 2026-12-22
+
+### Fixed
+- Windows: Home could fail to load when the app started ("state not
+  managed for field `api`").
+
 ## [2.0.0-beta4] - 2026-12-22
 
 ### Added

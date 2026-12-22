@@ -34,6 +34,28 @@ const POLL: Duration = Duration::from_millis(500);
 const FAST_POLL: Duration = Duration::from_millis(150);
 const FAST_FOR: Duration = Duration::from_secs(3);
 
+/// Off until setup() has registered everything the commands use. The UI waits
+/// for it (`wait_ready`) before its first request: on Windows its page
+/// already runs, and its commands are answered, while setup() is still
+/// creating the engine window.
+pub struct Ready(tokio::sync::watch::Sender<bool>);
+
+impl Ready {
+    fn new() -> Self {
+        Self(tokio::sync::watch::Sender::new(false))
+    }
+
+    fn set(&self) {
+        self.0.send_replace(true);
+    }
+
+    /// Returns at once if it's already on.
+    pub async fn wait(&self) {
+        let mut ready = self.0.subscribe();
+        let _ = ready.wait_for(|on| *on).await;
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         // One running copy: opening the app again shows this window instead.
@@ -51,6 +73,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            commands::wait_ready,
             commands::app_info,
             commands::engine_status,
             commands::player_command,
@@ -161,6 +184,8 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let discord_on = store.get().discord;
     let volume = store.get().volume;
     app.manage(store);
+    // Before the main window: its page asks for this first.
+    app.manage(Ready::new());
 
     let links = app.clone();
     let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -251,6 +276,8 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let cache = app.path().app_cache_dir()?;
     let hub = Arc::new(Hub::new(engine.clone(), main, cache, discord_on, volume, api.clone()));
     app.manage(hub.clone());
+    // Every state is registered: the UI can start.
+    app.state::<Ready>().set();
     let early = hub.clone();
     tauri::async_runtime::spawn(async move {
         // The config says whether the cookies are signed in, long before

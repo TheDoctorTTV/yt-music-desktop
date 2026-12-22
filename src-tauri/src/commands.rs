@@ -9,7 +9,7 @@ use serde_json::json;
 use tauri::{AppHandle, State, Url};
 
 use crate::api::Api;
-use crate::app::{EngineStatus, Hub};
+use crate::app::{EngineStatus, Hub, Ready};
 use crate::music::{self, Browse, More, Page, Play, SearchResults, Suggestions};
 use crate::settings::{Settings, Store};
 use crate::{account, desktop, log, player};
@@ -24,6 +24,14 @@ pub struct AppInfo {
     /// How this copy was installed, for About's Platform line: "package"
     /// (Linux), "portable" (Windows exe) or "debug".
     install: &'static str,
+}
+
+/// Answers once setup() is done. The UI calls this before anything else: the
+/// other commands fail until their state is registered.
+#[tauri::command]
+pub async fn wait_ready(ready: State<'_, Ready>) -> Result<(), String> {
+    ready.wait().await;
+    Ok(())
 }
 
 #[tauri::command]
