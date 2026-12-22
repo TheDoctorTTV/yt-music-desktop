@@ -412,6 +412,9 @@ pub struct Hub {
     fast_until: Mutex<Instant>,
     #[cfg(target_os = "linux")]
     mpris: crate::mpris::Mpris,
+    /// Windows media controls (the overlay, the lock screen, media keys).
+    #[cfg(windows)]
+    smtc: crate::smtc::Smtc,
     /// The Lyrics tab's lookups (commands::lyrics_panel opens and closes it).
     pub lyrics: Lyrics,
     discord: Discord,
@@ -424,6 +427,8 @@ impl Hub {
         Self {
             #[cfg(target_os = "linux")]
             mpris: crate::mpris::Mpris::start(engine.clone(), main.clone(), cache.join("artwork")),
+            #[cfg(windows)]
+            smtc: crate::smtc::Smtc::start(main.clone(), engine.clone()),
             // Lyrics go to the Now playing view's Lyrics tab ("lyrics" event).
             lyrics: Lyrics::start(main.clone(), api.clone()),
             discord: Discord::start(),
@@ -693,6 +698,8 @@ impl Hub {
         let _ = self.main.app_handle().emit_to("main", "player-state", &state);
         #[cfg(target_os = "linux")]
         self.mpris.update(state.clone());
+        #[cfg(windows)]
+        self.smtc.update(state.clone());
         self.lyrics.update(state.clone());
         self.discord.update(state);
     }
@@ -839,6 +846,8 @@ impl Hub {
         let _ = self.main.app_handle().emit_to("main", "queue", crate::music::Queue::default());
         #[cfg(target_os = "linux")]
         self.mpris.update(PlayerState::default());
+        #[cfg(windows)]
+        self.smtc.update(PlayerState::default());
         self.lyrics.reset();
         self.discord.clear();
     }

@@ -82,7 +82,8 @@ Music running hidden behind it.
 - Album, playlist and artist pages. Click a cover or title to open it, hover
   it to play it; artist and album names open their pages, also in the player
   bar. Back button, mouse back button and Alt+Left go back.
-- Windows build: a single portable `.exe`.
+- Windows build: a single portable `.exe`, with Windows media controls
+  (the media overlay, lock screen and media keys).
 - GitHub Actions release workflow: AppImage, Arch package and Windows `.exe`
   on every `v*` tag, with this changelog as the release notes.
 - Discord Rich Presence also finds the Flatpak and Snap Discord clients.

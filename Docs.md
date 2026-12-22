@@ -319,10 +319,11 @@ unrelated AUR package. The executable is still `youtube-music-desktop`.
 ### Windows
 
 Cross-built from Linux with cargo-xwin: one portable `.exe`, no installer.
-It uses the WebView2 runtime that comes with Windows 10 and 11. Windows
-media controls come from WebView2 itself, so `mpris.rs` is Linux only
-(native SMTC is planned). Every window starts WebView2 with the same flags
-(`desktop::WEBVIEW2_ARGS`): wry's defaults plus
+It uses the WebView2 runtime that comes with Windows 10 and 11. Media
+controls are `smtc.rs` (see Features). Every window starts WebView2 with the
+same flags (`desktop::WEBVIEW2_ARGS`): wry's defaults, plus
+`HardwareMediaKeyHandling` and `MediaSessionService` switched off so WebView2
+doesn't add a media controls entry of its own for the hidden engine, plus
 `--autoplay-policy=no-user-gesture-required`, because the hidden engine never
 gets a click and would otherwise refuse to start a song.
 
@@ -469,6 +470,19 @@ stop, next/previous, seek, volume, raise and quit. Artwork prefers album art
 at 1200px, then the video thumbnail, and is cached as PNG (newest 128 files)
 in `~/.cache/net.thedoctorttv.ytmusicdesktop/artwork/`. The page bridge is
 `js/player.js`; it may break when YouTube changes its page.
+
+### Media controls (SMTC, Windows)
+
+`smtc.rs` does on Windows what `mpris.rs` does on Linux, through the
+`souvlaki` crate (SystemMediaTransportControls for the main window's HWND,
+set up on the window's own thread). The media overlay, lock screen and
+media keys show the title, artist, album, cover (the first picture that
+isn't the `maxresdefault` guess) and play state with the position, sent on
+changes, on jumps and every 5 s while playing. Play, pause, toggle, stop,
+next, previous and seeking run the same engine scripts as the app's own
+buttons; seeking and skipping wait out an ad; Raise brings the window
+forward. WebView2's own entry for the hidden engine is switched off (see
+Windows above).
 
 ### Lyrics
 

@@ -16,6 +16,8 @@ mod music;
 mod perf;
 mod player;
 mod settings;
+#[cfg(windows)]
+mod smtc;
 mod updates;
 mod window_size;
 

@@ -1,6 +1,6 @@
 # 2.0 plan: custom UI
 
-Status: **milestones 1–3 tested; milestone 4 tested except Windows SMTC; milestone 5 done.** Tested: playback, sign-in (Home is personalised again), Home, Explore, pages, Search in the header, the engine window's Show/close, Lyrics, Comments, the volume icon, closing the player, in-app release notes, clicking the player bar's space and the big cover, remembered window size, Shuffle on albums/playlists, remembered volume, History page. What's left is in **Left to do** at the end. Decisions marked ✅ are final; ❓ are still open.
+Status: **milestones 1–3 tested; milestone 4 tested except Windows SMTC (written, waiting for a Windows test); milestone 5 done.** Tested: playback, sign-in (Home is personalised again), Home, Explore, pages, Search in the header, the engine window's Show/close, Lyrics, Comments, the volume icon, closing the player, in-app release notes, clicking the player bar's space and the big cover, remembered window size, Shuffle on albums/playlists, remembered volume, History page. What's left is in **Left to do** at the end. Decisions marked ✅ are final; ❓ are still open.
 
 ## Goal
 
@@ -237,7 +237,7 @@ page is never visible).
    (like/dislike, volume, repeat, shuffle, ⌃) and the Now playing view with
    Up next and Related. ✅ *Lyrics and Comments tabs tested.* Also: ✕
    closes the player, Shuffle on albums/playlists, remembered volume
-   (all tested). Still to do: Windows SMTC (`smtc.rs`).
+   (all tested). Windows SMTC (`smtc.rs`) written, waiting for a Windows test.
 5. **Lyrics in the Now playing view, Settings (incl. sidebar side), About.**
    ✅ *Done* (About's release notes open in the app; update status isn't
    there yet, see Left to do).
@@ -266,7 +266,8 @@ Planned above but not in the code yet:
 1. ~~**Audio only**~~ *Written, waiting for testing:* audio-only flag, Song
    mode and lowest quality kept by `Hub::keep_audio_only`; "Ad" in the
    player bar with seeking and skipping off.
-2. **Windows media controls:** `smtc.rs`, and switching off WebView2's own
+2. ~~**Windows media controls**~~ *Written (souvlaki), waiting for a
+   Windows test:* `smtc.rs`, and switching off WebView2's own
    media controls on the engine so there aren't two entries.
 3. ~~**About:** update status~~ *Written, waiting for testing:* as in the
    SmartHome app (`updates.rs`): checks at startup and every 24 h, Platform,

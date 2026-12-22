@@ -45,7 +45,6 @@ Comments were checked first. Nothing about the API is confirmed yet.
 - The "Later" settings above (recently used playlists, liked music) go
   with "Save to playlist" and the liked songs options, now that the
   Library page is in 2.0.
-- **Windows media controls** (`smtc.rs`), if they don't make it into 2.0.0.
 
 ## Open questions ❓
 

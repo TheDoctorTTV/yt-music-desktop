@@ -32,8 +32,12 @@ regex = "1"
 # Lyrics (lyrics.rs): comparing titles and lines.
 unicode-normalization = "0.1"
 
-# MPRIS media controls and their artwork cache (mpris.rs). Windows gets its
-# media controls from WebView2 itself.
+# Windows media controls (smtc.rs): SystemMediaTransportControls for the
+# main window.
+[target.'cfg(windows)'.dependencies]
+souvlaki = "0.9"
+
+# MPRIS media controls and their artwork cache (mpris.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 # Default features (async-io): zbus runs its own executor thread, which also
 # suits tauri-plugin-single-instance's use of zbus. Don't add "tokio".

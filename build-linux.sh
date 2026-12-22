@@ -31,7 +31,12 @@ done
 [[ -n "$gpg_err" ]] || fail "libgpg-error.so.0 not found"
 appimage_cfg='{"bundle":{"linux":{"appimage":{"files":{"/usr/lib/libgpg-error.so.0":"'"$gpg_err"'"}}}}}'
 
-(cd src-tauri && cargo tauri build --bundles appimage --config "$appimage_cfg" "${DEBUG_ARGS[@]}")
+# In CI (GitHub sets CI=true), show linuxdeploy's own output: without it a
+# failed bundle only says "failed to run linuxdeploy".
+verbose=()
+[[ -n "${CI:-}" ]] && verbose=(--verbose)
+
+(cd src-tauri && cargo tauri build --bundles appimage --config "$appimage_cfg" "${verbose[@]}" "${DEBUG_ARGS[@]}")
 
 mkdir -p dist
 src=$(ls -t src-tauri/target/release/bundle/appimage/*.AppImage | head -1)

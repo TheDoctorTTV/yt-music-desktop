@@ -32,10 +32,13 @@ pub fn linux_display_setup() {
 
 /// WebView2 (Windows) start-up flags, the same for every window: windows
 /// sharing a profile must use the same flags. The first part is wry's own
-/// default, which setting flags replaces. The autoplay flag lets the hidden
-/// engine start a song: it never gets a click of its own. Ignored on Linux.
-pub const WEBVIEW2_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+/// default, which setting flags replaces. HardwareMediaKeyHandling and
+/// MediaSessionService are off so WebView2 doesn't show the hidden engine
+/// in Windows' media controls as well: smtc.rs is the one entry. The
+/// autoplay flag lets the hidden engine start a song: it never gets a click
+/// of its own. Ignored on Linux.
+pub const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,MediaSessionService \
+     --autoplay-policy=no-user-gesture-required";
 
 /// Bring the main window to the front.
 pub fn show(app: &AppHandle) {
