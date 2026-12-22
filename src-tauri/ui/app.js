@@ -149,6 +149,7 @@ function applySettings() {
   $("#theme-name").textContent = THEMES.find(([id]) => id === settings.theme)?.[1] ?? "";
   $("#set-sidebar").value = settings.sidebar;
   $("#set-discord").checked = settings.discord;
+  $("#set-prerelease").checked = !!settings.updatePrerelease;
   requestAnimationFrame(() => placeIndicator(false));
 }
 
@@ -1095,6 +1096,12 @@ function renderPlayer(s) {
   if (play.dataset.icon !== (playing ? "pause" : "play")) drawIcon(play, playing ? "pause" : "play");
   play.title = playing ? "Pause" : "Play";
   ["#btn-play", "#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = !s.available; });
+  // Ads are played, not skipped (as in YouTube Music without Premium): the
+  // bar says "Ad", and seeking and skipping are off until it's over.
+  const ad = !!s.ad && s.available;
+  $("#np-ad").hidden = !ad;
+  $("#player").classList.toggle("ad", ad);
+  if (ad) ["#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = true; });
 
   const seek = $("#seek");
   if (!seeking) {
@@ -1191,9 +1198,8 @@ function wirePlayer() {
 }
 
 /* ================================================================ release notes
-   About's Release notes button opens the running version's notes from
-   GitHub in a dialog instead of the browser, as the SmartHome app does.
-   GitHub's notes are Markdown; renderNotes draws the common parts
+   Release notes (About) and the update dialog show GitHub's notes in the
+   app instead of the browser, as the SmartHome app does. They're Markdown; renderNotes draws the common parts
    (headings, lists, bold, `code`, code blocks, links, rules). Everything is
    escaped first, so text in a release can never become HTML, and links only
    open http(s) addresses, in the browser. */
@@ -1345,53 +1351,263 @@ function morphClose(modal) {
   g.onfinish = finish;
 }
 
-let releaseNotes = null; // fetched once, then kept
+/* ================================================================ updates
+   As in the SmartHome app. Settings → General → "Pre-release updates" picks
+   the channel (off = releases only, on = pre-releases only). About has one
+   button for it all, and it only ever targets the newest version of the
+   channel:
+     newest > running   Update
+     newest = running   Check for updates
+     newest < running   Downgrade (the running build isn't in the channel)
+   The check runs at startup and every 24 hours (looked at hourly, so a
+   computer that slept catches up). When it finds a newer version that can be
+   installed here, the update dialog asks: Update, or Skip (that version
+   isn't offered again; the next one is). Nothing installs on its own. */
+let updInfo = null;   // last check_updates result
+let updChecked = 0;   // Date.now() of the last successful check
+let updPrompted = ""; // the version the dialog last asked about this run
+let installing = false;
+let toastTimer = 0;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-function showNotes(r) {
+function toast(message, bad = false) {
+  dlog(`Toast: ${message}`, bad ? "WARN" : "DEBUG");
+  const t = $("#toast");
+  t.textContent = message;
+  t.classList.toggle("bad", bad);
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), bad ? 5000 : 2600);
+}
+
+/** A spinner in the button while `fn` runs; the button's label comes back after. */
+async function withSpinner(btn, fn) {
+  const html = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spin"></span>${html}`;
+  try { return await fn(); }
+  finally { btn.disabled = false; btn.innerHTML = html; }
+}
+
+const PLATFORM_NAMES = { linux: "Linux", windows: "Windows", macos: "macOS" };
+const INSTALL_NAMES = { AppImage: "AppImage", package: "Arch package", portable: "portable exe", debug: "debug build" };
+const platformName = () => PLATFORM_NAMES[info.os] || info.os || "this platform";
+
+/** The release the button would install, or null when there's nothing to do. */
+function installTarget() {
+  const u = updInfo;
+  if (!u?.releases.length) return null;
+  return u.newer || u.ahead ? u.releases[0] : null;
+}
+
+/** Why the target can't be installed here ("" if it can). */
+function installBlocked(r) {
+  if (!r) return "";
+  if (!updInfo.can_install) return updInfo.install_note;
+  if (!r.asset_url) return `${r.version} has no download for ${platformName()}.`;
+  return "";
+}
+
+function lastCheckedText() {
+  if (!updChecked) return "Never";
+  const at = new Date(updChecked);
+  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(updChecked).setHours(0, 0, 0, 0)) / DAY_MS);
+  return days === 0 ? `Today, ${time}` : days === 1 ? `Yesterday, ${time}` : `${at.toLocaleDateString()}, ${time}`;
+}
+
+/** `quiet`: no "you're up to date" message. `prompt`: show the update dialog if there's one to install. */
+async function checkUpdates(quiet, prompt = false) {
+  const pill = $("#update-pill");
+  const prerelease = !!settings.updatePrerelease;
+  const channel = prerelease ? "pre-releases" : "releases";
+  try {
+    const u = await invoke("check_updates", { prerelease });
+    if (prerelease !== !!settings.updatePrerelease) return; // channel switched meanwhile
+    updInfo = u;
+    updChecked = Date.now();
+    pill.classList.remove("ok", "warn", "bad");
+    pill.classList.add(u.newer ? "warn" : "ok");
+    $("#about-version").textContent = u.newer
+      ? `Update available · ${u.newest}`
+      : u.ahead ? `Newer than all ${channel} · v${u.current}` : `Up to date · v${u.current}`;
+    $("#about-checked").textContent = lastCheckedText();
+    renderUpdateButton();
+    if (u.newer && !(prompt && promptUpdate()) && !quiet) toast(`YouTube Music Desktop ${u.newest} is available`);
+    else if (!quiet && !u.newer) {
+      toast(!u.releases.length ? `No ${channel} published yet`
+        : u.ahead ? `You're on a newer version than all ${channel}` : "You're on the latest version");
+    }
+  } catch (e) {
+    dlog(`update check failed: ${e}`, "WARN");
+    if (!quiet) toast(`Couldn't check for updates: ${e}`, true);
+  }
+}
+
+/** Startup, then hourly: check again once a day has passed. */
+function scheduleUpdateChecks() {
+  checkUpdates(true, true);
+  setInterval(() => { if (Date.now() - updChecked >= DAY_MS && !installing) checkUpdates(true, true); }, 60 * 60 * 1000);
+}
+
+/** Shows the update dialog for a newer version; true if it did. */
+function promptUpdate() {
+  const r = installTarget();
+  if (!r || r.relation !== "newer" || installBlocked(r)) return false;
+  if (r.version === settings.updateSkipped || r.version === updPrompted) return false;
+  updPrompted = r.version;
+  fillUpdateDialog(r, false);
+  dlog(`Update dialog: ${r.version} is available (running ${info.version})`);
+  morphOpen($("#update-modal"), null);
+  return true;
+}
+
+/** `confirm`: About's button opened it (Cancel instead of Skip, nothing remembered). */
+function fillUpdateDialog(r, confirm) {
+  const modal = $("#update-modal");
+  modal.dataset.confirm = confirm ? "1" : "";
+  const date = r.date ? new Date(r.date).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) : "";
+  const verb = r.relation === "older" ? "Downgrade" : "Update";
+  $("#upd-modal-title").textContent = `${verb} to ${r.version}?`;
+  $("#upd-modal-meta").textContent = [r.name && r.name !== r.version ? r.name : "", date, `you have v${info.version}`].filter(Boolean).join(" · ");
+  $("#upd-modal-body").innerHTML = r.body ? renderNotes(r.body) : `<p class="notes-empty">This release has no notes.</p>`;
+  $("#upd-modal-body").scrollTop = 0;
+  $("#upd-modal-after").textContent = `Downloads ${r.asset_name} from GitHub. The app restarts when it's done.`;
+  $("#upd-modal-skip").textContent = confirm ? "Cancel" : "Skip";
+  $("#upd-modal-update").textContent = verb;
+}
+
+function closeUpdateDialog(update) {
+  const modal = $("#update-modal");
+  const r = installTarget();
+  const confirm = modal.dataset.confirm === "1";
+  dlog(`Update dialog: ${update ? "Update" : confirm ? "Cancel" : "Skip"}${r ? ` (${r.version})` : ""}`);
+  morphClose(modal);
+  if (!update) {
+    if (!confirm && r) saveSettings({ updateSkipped: r.version });
+    return;
+  }
+  showPage("about"); // the download progress is shown there
+  installUpdate();
+}
+
+/** "Update" / "Downgrade" when there's something installable, else "Check for updates". */
+function renderUpdateButton() {
+  if (installing) return; // the button is showing a spinner
+  const r = installTarget();
+  const why = installBlocked(r);
+  const b = $("#btn-updates");
+  const mode = !r || why ? "check" : r.relation === "older" ? "downgrade" : "update";
+  b.textContent = { check: "Check for updates", update: "Update", downgrade: "Downgrade" }[mode];
+  b.classList.toggle("primary", mode !== "check");
+  b.classList.toggle("secondary", mode === "check");
+  b.dataset.mode = mode;
+  $("#upd-note").textContent = why;
+  $("#upd-note").hidden = !why;
+}
+
+function showProgress(done, total) {
+  $("#upd-progress").hidden = false;
+  const mb = (n) => (n / 1048576).toFixed(1);
+  $("#upd-bar").style.width = total ? `${Math.min(100, (done * 100) / total)}%` : "0";
+  $("#upd-progress-text").textContent =
+    total && done >= total ? "Installing and restarting…"
+    : total ? `Downloading… ${mb(done)} of ${mb(total)} MB`
+    : done ? `Downloading… ${mb(done)} MB` : "Starting download…";
+}
+
+async function installUpdate() {
+  const r = installTarget();
+  if (!r || installing || installBlocked(r)) return;
+  installing = true;
+  const btn = $("#btn-updates");
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spin"></span>Installing`;
+  $("#set-prerelease").disabled = true;
+  showProgress(0, 0);
+  try {
+    // The app restarts and this never returns, unless it fails.
+    toast(await invoke("install_update", { version: r.version, prerelease: updInfo.prerelease }));
+  } catch (e) {
+    toast(`Couldn't install ${r.version}: ${e}`, true);
+  } finally {
+    installing = false;
+    btn.disabled = false;
+    $("#set-prerelease").disabled = false;
+    $("#upd-progress").hidden = true;
+    renderUpdateButton();
+  }
+}
+
+async function onUpdateButton() {
+  const btn = $("#btn-updates");
+  if (btn.dataset.mode === "update" || btn.dataset.mode === "downgrade") {
+    // The dialog shows what's coming and is the confirmation.
+    fillUpdateDialog(installTarget(), true);
+    morphOpen($("#update-modal"), "#btn-updates");
+    return;
+  }
+  await withSpinner(btn, () => checkUpdates(false));
+  renderUpdateButton();
+}
+
+/* Release notes on About: of what Update would install, else of the
+   running version, else of the newest. Checks first if that hasn't
+   happened yet. */
+async function openReleaseNotes() {
+  if (!updInfo) await withSpinner($("#btn-releases"), () => checkUpdates(true));
+  const r = installTarget() || updInfo?.releases.find((x) => x.relation === "same") || updInfo?.releases[0];
+  if (!r) { toast(updInfo ? "No releases to show notes for" : "Couldn't load the release notes", !updInfo); return; }
   $("#notes-title").textContent = r.name && r.name !== r.version ? r.name : `Version ${r.version}`;
   const date = r.date ? new Date(r.date).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) : "";
-  $("#notes-meta").textContent = [`v${r.version}`, date, r.installed ? "installed" : "newest release"].filter(Boolean).join(" · ");
+  $("#notes-meta").textContent = [`v${r.version}`, date, r.relation === "same" ? "installed" : ""].filter(Boolean).join(" · ");
   $("#notes-body").innerHTML = r.body ? renderNotes(r.body) : `<p class="notes-empty">This release has no notes.</p>`;
   $("#notes-body").scrollTop = 0;
   $("#notes-github").hidden = !r.url;
-}
-
-async function openReleaseNotes() {
-  const modal = $("#notes-modal");
-  if (releaseNotes) showNotes(releaseNotes);
-  else {
-    $("#notes-title").textContent = "Release notes";
-    $("#notes-meta").textContent = "";
-    $("#notes-github").hidden = true;
-    $("#notes-body").replaceChildren(stateEl("loading"));
-  }
-  morphOpen(modal, "#btn-releases");
-  if (releaseNotes) return;
-  try {
-    releaseNotes = await invoke("release_notes");
-    if (!modal.hidden) showNotes(releaseNotes);
-  } catch (e) {
-    dlog(`release notes failed: ${e}`, "WARN");
-    if (!modal.hidden) $("#notes-body").replaceChildren(stateEl("error", `Couldn't load the release notes: ${e}`, openReleaseNotes));
-  }
+  $("#notes-github").dataset.url = r.url || "";
+  morphOpen($("#notes-modal"), "#btn-releases");
 }
 
 const closeReleaseNotes = () => morphClose($("#notes-modal"));
 
+function renderAbout() {
+  $("#about-platform").textContent = info.install ? `${platformName()} (${INSTALL_NAMES[info.install] || info.install})` : platformName();
+  if (!updInfo) $("#about-version").textContent = `v${info.version}`;
+  $("#about-checked").textContent = lastCheckedText();
+}
+
 function wireReleaseNotes() {
-  const modal = $("#notes-modal");
+  const notes = $("#notes-modal");
+  const upd = $("#update-modal");
   $("#btn-releases").addEventListener("click", openReleaseNotes);
+  $("#btn-updates").addEventListener("click", onUpdateButton);
   $("#notes-close").addEventListener("click", closeReleaseNotes);
-  $("#notes-github").addEventListener("click", () => releaseNotes?.url && call("open_external", { url: releaseNotes.url }));
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) closeReleaseNotes();
-    const link = e.target.closest("a[data-url]");
-    if (link) call("open_external", { url: link.dataset.url });
+  $("#notes-github").addEventListener("click", (e) => {
+    const url = e.currentTarget.dataset.url;
+    if (url) call("open_external", { url });
   });
-  // Esc closes the dialog first, before anything behind it.
+  $("#upd-modal-skip").addEventListener("click", () => closeUpdateDialog(false));
+  $("#upd-modal-update").addEventListener("click", () => closeUpdateDialog(true));
+  $("#set-prerelease").addEventListener("change", (e) => {
+    updInfo = null; // the result belongs to the other channel now
+    updPrompted = "";
+    saveSettings({ updatePrerelease: e.target.checked }).then(() => checkUpdates(true));
+  });
+  for (const modal of [notes, upd]) {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) (modal === notes ? closeReleaseNotes() : closeUpdateDialog(false));
+      const link = e.target.closest("a[data-url]");
+      if (link) call("open_external", { url: link.dataset.url });
+    });
+  }
+  // Esc closes a dialog first, before anything behind it. Esc on the update
+  // dialog is Skip (or Cancel), as clicking outside it is.
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !modal.hidden) { e.preventDefault(); e.stopPropagation(); closeReleaseNotes(); }
+    if (e.key !== "Escape") return;
+    if (!notes.hidden) { e.preventDefault(); e.stopPropagation(); closeReleaseNotes(); }
+    else if (!upd.hidden) { e.preventDefault(); e.stopPropagation(); closeUpdateDialog(false); }
   }, true);
+  listen("update-progress", (e) => { if (installing) showProgress(e.payload.done, e.payload.total); });
 }
 
 /* ================================================================ now playing
@@ -1614,6 +1830,8 @@ function songPosition() {
 function followLyrics(first = false) {
   const view = lyrics.view;
   if (!view?.synced || !nowOpen() || nowTab !== "lyrics" || !lyrics.lines.length) return;
+  // During an ad the position is the ad's: hold the lyrics where they are.
+  if (player?.ad) { lyrics.frame = requestAnimationFrame(() => followLyrics()); return; }
   // A little early, so the line lights as it's sung rather than after.
   const pos = songPosition() + 0.2;
   let index = -1;
@@ -1832,9 +2050,11 @@ async function start() {
   info = await invoke("app_info");
   dlog(`app_info answered at ${ms()} ms`);
   $("#version").textContent = `v${info.version}${info.debug ? " · debug" : ""}`;
-  $("#about-version").textContent = `Version ${info.version}`;
+  renderAbout();
   settings = await invoke("get_settings");
   applySettings();
+  // The update channel is a setting, so this waits for settings.
+  scheduleUpdateChecks();
   if (info.debug) await setupDebug();
 
   await listen("player-state", (e) => renderPlayer(e.payload));

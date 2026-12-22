@@ -42,6 +42,14 @@ pub struct PlayerState {
     pub queue_key: String,
     /// The signed-in account (app.rs, from account/account_menu), once it has loaded.
     pub account: Option<Account>,
+    /// YouTube Music's audio-only flag (its store's player.audioOnly).
+    pub audio_only: bool,
+    /// Its Song/Video switch: "ATV_PREFERRED" (Song), "OMV_PREFERRED" (Video) or "".
+    pub content_mode: String,
+    /// The playing video's quality ("tiny", "medium", "hd1080"…), "" if unknown.
+    pub quality: String,
+    /// An ad is playing: the player bar says so, seeking and skipping are off.
+    pub ad: bool,
 }
 
 /// A name in the player bar that opens a page (artist or album).
@@ -89,6 +97,10 @@ impl Default for PlayerState {
             like: "INDIFFERENT".into(),
             queue_key: String::new(),
             account: None,
+            audio_only: false,
+            content_mode: String::new(),
+            quality: String::new(),
+            ad: false,
         }
     }
 }

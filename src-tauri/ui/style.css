@@ -528,6 +528,11 @@ select option { background: var(--deep); }
 .np-art:hover { filter: brightness(1.12); }
 .np-art.has-art [data-icon] { display: none; }
 .np-text { min-width: 0; }
+.np-ad {
+  display: inline-block; margin-right: 7px; padding: 1px 7px; border-radius: var(--radius); vertical-align: 1px;
+  background: var(--warn); color: #000; font-size: 10.5px; font-weight: 700; letter-spacing: .4px;
+}
+.player.ad .seek .range { opacity: .5; }
 .np-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-artist { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .np-artist .link { white-space: nowrap; }
@@ -715,3 +720,35 @@ a.ly-provider:hover { color: #fff; }
 .notes-body hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
 .notes-body .state { padding: 30px 0; }
 .notes-empty { color: var(--muted); }
+
+/* ------------------------------------------------------------ About: updates
+   As in the SmartHome app: the update status pill with GitHub beside it,
+   Platform and Last checked, the download progress, one update button. */
+.about-ver { display: inline-flex; align-items: center; gap: 8px; }
+.gh-btn {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none;
+  color: var(--muted); cursor: pointer; display: grid; place-items: center; transition: color .15s, transform .1s;
+}
+.gh-btn:hover { color: var(--text); }
+.gh-btn:active { transform: translateY(1px); }
+.info-card { margin: 10px 0 8px; width: min(420px, 100%); background: var(--deep); border-radius: 12px; padding: 8px 16px; font-size: 12px; }
+.info-card div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; }
+.info-card div span:first-child { color: var(--muted); }
+.update-card { width: min(420px, 100%); text-align: left; }
+.update-card:not(:has(> :not([hidden]))) { display: none; }
+.progress { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+.progress .bar { height: 6px; border-radius: var(--radius); background: var(--deep); overflow: hidden; margin-bottom: 6px; }
+.progress .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.about .upd-note { margin: 6px 0 0; font-size: 12px; color: var(--warn); }
+.modal-card p.upd-modal-after { margin: 12px 0 0; }
+.btn .spin { width: 13px; height: 13px; flex: none; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: rot .7s linear infinite; }
+@keyframes rot { to { transform: rotate(360deg); } }
+
+/* Short messages ("You're on the latest version"), above the player bar. */
+.toast {
+  position: fixed; left: 50%; bottom: 112px; transform: translate(-50%, 20px);
+  background: var(--deep); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 18px;
+  font-size: 12.5px; opacity: 0; pointer-events: none; transition: all .2s; box-shadow: var(--shadow); max-width: 90vw; z-index: 45;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { border-color: var(--bad); }

@@ -1,6 +1,6 @@
 # 2.0 plan: custom UI
 
-Status: **milestones 1 and 2 tested** (playback, sign-in, Home, Explore, pages). Startup fix written (API calls moved from the engine page to Rust), waiting for testing. Search (milestone 3) written, in the header; engine window fix and sign-in diagnostics written; all waiting for testing. Open bug: Home looked signed out after Refresh (the saved reply says `logged_in` 0) though the profile's cookies are signed in. Decisions marked ✅ are final; ❓ are still open.
+Status: **milestones 1–3 tested; milestone 4 tested except Windows SMTC; milestone 5 done.** Tested: playback, sign-in (Home is personalised again), Home, Explore, pages, Search in the header, the engine window's Show/close, Lyrics, Comments, the volume icon, closing the player, in-app release notes, clicking the player bar's space and the big cover, remembered window size, Shuffle on albums/playlists, remembered volume, History page. What's left is in **Left to do** at the end. Decisions marked ✅ are final; ❓ are still open.
 
 ## Goal
 
@@ -169,14 +169,14 @@ reusing them.
 |---|---|---|
 | Home | Recommendation shelves | ✅ |
 | Explore | New releases, charts, moods & genres | ✅ |
-| Search | ✅ Search box in a header at the top of every page (as YouTube Music), not a sidebar page; suggestions while typing; results in the view page with filter chips and a top result | ✅ written |
+| Search | ✅ Search box in a header at the top of every page (as YouTube Music), not a sidebar page; suggestions while typing; results in the view page with filter chips and a top result | ✅ |
 | Settings | SmartHome app layout (animated collapsible cards): Theme; General with sidebar side (left/right) and Discord Rich Presence. ✅ No lyrics source setting: the app picks the best source and names it in the Lyrics tab | ✅ |
 | About | Version, links, update status (template layout) | ✅ |
 | Album / playlist | Cover, title, track list, Play button | ✅ |
 | Artist | Artist's songs, albums, singles; opened by clicking an artist name | ✅ |
-| Now playing | Big cover; tabs: Up next (queue, chips, click to play), Lyrics (best of LRCLIB / LastWave, YouTube Music as fallback, source named above them), Comments (from the API), Related | ✅ written |
+| Now playing | Big cover; tabs: Up next (queue, chips, click to play), Lyrics (best of LRCLIB / LastWave, YouTube Music as fallback, source named above them), Comments (from the API), Related | ✅ |
 | Debug | Console (live log, including system info) and engine controls | ✅ debug builds only |
-| History | ✅ Sidebar page (under Explore): what you played, by day; signed out, a Sign in button. Replaces Speed dial's History button | ✅ written |
+| History | ✅ Sidebar page (under Explore): what you played, by day; signed out, a Sign in button. Replaces Speed dial's History button | ✅ |
 | Library | Playlists, albums, artists, liked songs | Later (after 2.0.0) |
 
 ✅ **Clicking a shelf item:** clicking its title or artwork opens its page;
@@ -223,21 +223,23 @@ page is never visible).
 
 1. **Engine + shell:** hidden engine window, Google-only sign-in window,
    local UI with sidebar, themes and the player bar (play, pause, skip, seek,
-   volume, current track). *Written; waiting for testing.* Also done early:
+   volume, current track). ✅ *Tested.* Also done early:
    Settings with theme, sidebar side and Discord; About; Debug page and
    `--debug` builds.
 2. **Browse:** Home and Explore shelves through the internal API; album,
-   playlist and artist pages; hover Play button. *Written; waiting for
-   testing.* Also: Home's mood chips, more Home shelves on scroll, long
+   playlist and artist pages; hover Play button. ✅ *Tested.* Also: Home's mood chips, more Home shelves on scroll, long
    playlists load on scroll, Explore's category pages, Back history, player
    bar artist/album links.
-3. **Search:** search box, suggestions, results page. *Written; waiting
-   for testing.*
+3. **Search:** search box (in the header), suggestions, results page.
+   ✅ *Tested.*
 4. **Player extras:** *Written early, before Search:* the new player bar
    (like/dislike, volume, repeat, shuffle, ⌃) and the Now playing view with
-   Up next and Related. *Lyrics and Comments tabs written; waiting for
-   testing.* Still to do: Windows SMTC (`smtc.rs`).
+   Up next and Related. ✅ *Lyrics and Comments tabs tested.* Also: ✕
+   closes the player, Shuffle on albums/playlists, remembered volume
+   (all tested). Still to do: Windows SMTC (`smtc.rs`).
 5. **Lyrics in the Now playing view, Settings (incl. sidebar side), About.**
+   ✅ *Done* (About's release notes open in the app; update status isn't
+   there yet, see Left to do).
    Debug builds and the Debug page start in milestone 1 and grow with each
    step, so problems are visible from the beginning.
 6. **Release 2.0.0:** docs, changelog, test on CachyOS, Zorin and Windows.
@@ -255,6 +257,25 @@ page is never visible).
   WebKitGTK engine, and on Windows with the autoplay flag.
 - **Internal API headers:** requests need the page's client context; check
   them signed in and signed out.
+
+## Left to do
+
+Planned above but not in the code yet:
+
+1. ~~**Audio only**~~ *Written, waiting for testing:* audio-only flag, Song
+   mode and lowest quality kept by `Hub::keep_audio_only`; "Ad" in the
+   player bar with seeking and skipping off.
+2. **Windows media controls:** `smtc.rs`, and switching off WebView2's own
+   media controls on the engine so there aren't two entries.
+3. ~~**About:** update status~~ *Written, waiting for testing:* as in the
+   SmartHome app (`updates.rs`): checks at startup and every 24 h, Platform,
+   Last checked, release notes, one Check / Update / Downgrade button, the
+   update dialog with Skip, Pre-release updates in Settings.
+4. ~~**Debug page extras**~~ Dropped: the Debug page is only in development
+   builds, which are never released.
+5. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
+   brought up to date. Left: test on CachyOS, Zorin and Windows, including
+   the Windows risks below.
 
 ## Open questions ❓
 

@@ -122,6 +122,7 @@
               </div>
               <div class="checks">
                 <label class="check"><input type="checkbox" id="set-discord"><span></span>Discord Rich Presence</label>
+                <label class="check"><input type="checkbox" id="set-prerelease"><span></span>Pre-release updates</label>
               </div>
             </div>
           </details>
@@ -134,10 +135,30 @@
           <img class="about-icon" src="icon.png" alt="">
           <h2>YouTube Music Desktop</h2>
           <p class="muted">An unofficial YouTube Music app with its own interface.</p>
-          <span class="status-pill"><i class="ok"></i><span id="about-version"></span></span>
+          <!-- The update status (checkUpdates in app.js), with GitHub beside it. -->
+          <div class="about-ver">
+            <span class="status-pill" id="update-pill"><i></i><span id="about-version"></span></span>
+            <button class="gh-btn" title="GitHub" aria-label="GitHub" data-icon="github"
+                    data-link="https://github.com/TheDoctorTTV/yt-music-desktop"></button>
+          </div>
+          <div class="info-card">
+            <div><span>Platform</span><span id="about-platform">—</span></div>
+            <div><span>Last checked</span><span id="about-checked">Never</span></div>
+          </div>
+          <!-- Install progress and "can't install here" note; hidden while both are. -->
+          <div class="update-card">
+            <div class="progress" id="upd-progress" hidden>
+              <div class="bar"><i id="upd-bar"></i></div>
+              <span id="upd-progress-text"></span>
+            </div>
+            <p class="upd-note" id="upd-note" hidden></p>
+          </div>
+          <!-- One button for updates: "Check for updates", "Update" or
+               "Downgrade" (renderUpdateButton). The channel is picked in
+               Settings → General → Pre-release updates. -->
           <div class="row-buttons center">
-            <button class="btn outline" data-link="https://github.com/TheDoctorTTV/yt-music-desktop"><span data-icon="github"></span>GitHub</button>
-            <button class="btn secondary" id="btn-releases">Release notes</button>
+            <button class="btn outline" id="btn-releases">Release notes</button>
+            <button class="btn secondary" id="btn-updates">Check for updates</button>
           </div>
           <p class="fine">Icons: Tabler Icons (MIT). Not affiliated with Google or YouTube.</p>
         </div>
@@ -191,7 +212,7 @@
     <div class="np">
       <button class="np-art" id="np-art" title="Open the player"><span data-icon="music"></span></button>
       <div class="np-text">
-        <div class="np-title" id="np-title">Nothing playing</div>
+        <div class="np-title"><span class="np-ad" id="np-ad" hidden>Ad</span><span id="np-title">Nothing playing</span></div>
         <div class="np-artist runs" id="np-artist"></div>
       </div>
       <div class="np-like" id="np-like" hidden>
@@ -241,6 +262,25 @@
       </div>
     </div>
   </div>
+
+  <!-- ------------------------------------------------ update dialog
+       At startup or a daily check, when a newer version can be installed
+       here (promptUpdate). Also the confirmation for About's Update and
+       Downgrade buttons. Skip remembers the version (startup only). -->
+  <div class="modal" id="update-modal" hidden>
+    <div class="modal-card notes-card" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">
+      <h3 id="upd-modal-title">Update available</h3>
+      <p class="notes-meta" id="upd-modal-meta"></p>
+      <div class="notes-body" id="upd-modal-body"></div>
+      <p class="notes-meta upd-modal-after" id="upd-modal-after"></p>
+      <div class="actions">
+        <button class="btn outline" id="upd-modal-skip">Skip</button>
+        <button class="btn primary" id="upd-modal-update">Update</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
 
   <script src="app.js"></script>
 </body>

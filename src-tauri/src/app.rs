@@ -8,6 +8,7 @@
 //! UI (the "player-state" event), MPRIS, lyrics and Discord. Pages and the
 //! account come from YouTube Music's API, called from Rust (api.rs).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -64,7 +65,8 @@ pub fn run() {
             commands::sign_in,
             commands::sign_out,
             commands::open_external,
-            commands::release_notes,
+            commands::check_updates,
+            commands::install_update,
             commands::quit,
             commands::debug_logs,
             commands::debug_log,
@@ -125,6 +127,8 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         std::env::consts::OS
     );
     crate::diag::system(app);
+    // Windows: the exe left over from the last update.
+    crate::updates::cleanup_after_update(app);
     let config_dir = app.path().app_config_dir()?;
     let (width, height) = crate::window_size::load(&config_dir);
     let store = settings::Store::load(config_dir);
@@ -323,6 +327,12 @@ pub struct Hub {
     dismissed: Mutex<Option<Dismissed>>,
     /// The volume to keep (Hub::keep_volume).
     volume: Mutex<Volume>,
+    /// When keep_audio_only last sent each fix, so it isn't sent every poll
+    /// while the engine catches up.
+    audio_fixes: Mutex<HashMap<&'static str, Instant>>,
+    /// An ad is playing (the last snapshot said so): seeking and skipping
+    /// are refused, as the player bar shows.
+    pub ad: AtomicBool,
     #[cfg(target_os = "linux")]
     mpris: crate::mpris::Mpris,
     /// The Lyrics tab's lookups (commands::lyrics_panel opens and closes it).
@@ -352,6 +362,8 @@ impl Hub {
             queue: Arc::new(Mutex::new(QueueState::default())),
             dismissed: Mutex::new(None),
             volume: Mutex::new(Volume::new(volume)),
+            audio_fixes: Mutex::new(HashMap::new()),
+            ad: AtomicBool::new(false),
         }
     }
 
@@ -386,6 +398,57 @@ impl Hub {
                     warn!("Couldn't save the volume: {e}");
                 }
             }
+        }
+    }
+
+    /// Audio only: no video is ever shown, so none should be fetched or
+    /// decoded in the hidden engine. Three of YouTube Music's own settings,
+    /// put back whenever a snapshot shows otherwise:
+    ///
+    /// - its store's audio-only flag (`SET_AUDIO_ONLY`): new songs are asked
+    ///   for with `audio_only=1`, as YouTube Music does for plain songs;
+    /// - Song mode (`SET_PLAYBACK_CONTENT_MODE` → `ATV_PREFERRED`): playing a
+    ///   music video switches it to Video, which this undoes, so the song
+    ///   version plays where there is one;
+    /// - the lowest quality ("tiny") for a video that plays anyway (one with
+    ///   no song version). Not during ads: those are left as YouTube sends them.
+    fn keep_audio_only(&self, state: &PlayerState) {
+        self.ad.store(state.ad, Ordering::SeqCst);
+        if !state.available {
+            return;
+        }
+        const STORE: &str = "const store = document.querySelector('ytmusic-player-queue')?.queue?.store;";
+        let mut fixes: Vec<(&'static str, String)> = Vec::new();
+        if !state.audio_only {
+            fixes.push(("audio-only", format!("{STORE} store?.dispatch({{ type: 'SET_AUDIO_ONLY', payload: true }});")));
+        }
+        if state.content_mode == "OMV_PREFERRED" {
+            fixes.push((
+                "song mode",
+                format!("{STORE} store?.dispatch({{ type: 'SET_PLAYBACK_CONTENT_MODE', payload: 'ATV_PREFERRED' }});"),
+            ));
+        }
+        const VIDEO_QUALITIES: [&str; 8] = ["small", "medium", "large", "hd720", "hd1080", "hd1440", "hd2160", "highres"];
+        if !state.ad && VIDEO_QUALITIES.contains(&state.quality.as_str()) {
+            fixes.push((
+                "lowest quality",
+                "p?.setPlaybackQualityRange?.('tiny', 'tiny'); p?.setPlaybackQuality?.('tiny');".to_string(),
+            ));
+        }
+        if fixes.is_empty() {
+            return;
+        }
+        let mut sent = self.audio_fixes.lock().unwrap();
+        for (name, js) in fixes {
+            if sent.get(name).is_some_and(|at| at.elapsed() < Duration::from_secs(3)) {
+                continue;
+            }
+            sent.insert(name, Instant::now());
+            debug!(
+                "Audio only: setting {name} (audio-only {}, mode {:?}, quality {:?})",
+                state.audio_only, state.content_mode, state.quality
+            );
+            player::command(&self.engine, &js);
         }
     }
 
@@ -481,6 +544,7 @@ impl Hub {
             }
             self.queue_changed(&state.queue_key);
             self.keep_volume(&state);
+            self.keep_audio_only(&state);
             state.links.retain(|l| crate::music::valid_id(&l.browse_id));
         }
         if self.hide_dismissed(&state) {

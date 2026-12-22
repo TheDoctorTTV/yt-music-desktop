@@ -21,6 +21,9 @@ pub struct AppInfo {
     /// Debug build: show the Debug page.
     debug: bool,
     os: &'static str,
+    /// How this copy was installed, for About's Platform line: "AppImage",
+    /// "package" (Arch), "portable" (Windows exe) or "debug".
+    install: &'static str,
 }
 
 #[tauri::command]
@@ -29,6 +32,15 @@ pub fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION"),
         debug: log::DEBUG_BUILD,
         os: std::env::consts::OS,
+        install: if log::DEBUG_BUILD {
+            "debug"
+        } else if cfg!(windows) {
+            "portable"
+        } else if std::env::var_os("APPIMAGE").is_some() {
+            "AppImage"
+        } else {
+            "package"
+        },
     }
 }
 
@@ -40,6 +52,10 @@ pub fn engine_status(hub: State<'_, Arc<Hub>>) -> EngineStatus {
 /// play, pause, toggle, next, previous, seek (seconds), volume (0..1).
 #[tauri::command]
 pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f64>) -> Result<(), String> {
+    // Ads are played, not skipped: no seeking or skipping while one plays.
+    if hub.ad.load(std::sync::atomic::Ordering::SeqCst) && matches!(action.as_str(), "seek" | "next" | "previous") {
+        return Err("Not during an ad".into());
+    }
     player::action(&hub.engine, &action, value)?;
     if action == "dismiss" {
         hub.dismiss();
@@ -256,11 +272,17 @@ pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
-/// The running version's release notes from GitHub, for About's Release
-/// notes dialog.
+/// One update channel (releases or pre-releases) from GitHub, for About.
 #[tauri::command]
-pub async fn release_notes() -> Result<crate::releases::Release, String> {
-    crate::releases::notes().await
+pub async fn check_updates(app: AppHandle, prerelease: bool) -> Result<crate::updates::UpdateInfo, String> {
+    crate::updates::check(&app, prerelease).await
+}
+
+/// Downloads and installs a version from the channel; the app restarts and
+/// this doesn't return on success.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, version: String, prerelease: bool) -> Result<String, String> {
+    crate::updates::install(&app, &version, prerelease).await
 }
 
 #[tauri::command]

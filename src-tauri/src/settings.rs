@@ -21,6 +21,12 @@ pub struct Settings {
     /// Player volume, 0 to 1. YouTube Music puts it back to 100% for each
     /// new song and every start, so app.rs keeps it (Hub::keep_volume).
     pub volume: f64,
+    /// Update channel: false = releases only, true = pre-releases only.
+    /// Defaults to the running version's kind (a beta checks pre-releases).
+    pub update_prerelease: bool,
+    /// A version whose startup update dialog was skipped: it isn't offered
+    /// again; the next newer one is.
+    pub update_skipped: String,
 }
 
 impl Default for Settings {
@@ -30,6 +36,8 @@ impl Default for Settings {
             sidebar: "left".into(),
             discord: false,
             volume: 1.0,
+            update_prerelease: crate::updates::running_prerelease(),
+            update_skipped: String::new(),
         }
     }
 }

@@ -135,6 +135,21 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   would apply to the row). Artist and album names, also in the player
   bar, open their pages. Back (or the mouse's back button, or Alt+Left)
   returns to the previous page.
+- **Audio only** (`Hub::keep_audio_only`, from what `js/player.js` reports).
+  No video is ever shown, so none should be fetched or decoded. YouTube
+  Music's own settings are put back whenever a snapshot shows otherwise
+  (at most every 3 seconds each):
+  - its store's audio-only flag (`SET_AUDIO_ONLY`): songs are then asked
+    for with `audio_only=1`, as YouTube Music does for plain songs;
+  - Song mode (`SET_PLAYBACK_CONTENT_MODE` → `ATV_PREFERRED`): playing a
+    music video switches it to Video; this switches it back, so the song
+    version plays where there is one;
+  - the lowest quality ("tiny", `setPlaybackQualityRange`) for a video
+    that plays anyway (one with no song version).
+- **Ads** are played, not blocked or skipped. YouTube's player marks itself
+  `ad-showing` during one: the player bar shows "Ad", seeking and skipping
+  are disabled (and refused by `player_command`), the quality is left alone
+  and synced lyrics hold still. The desktop media controls aren't blocked.
 - **Untrusted data:** everything from YouTube is drawn as text, never HTML.
   IDs are checked before they go back to the engine, and pictures only come
   from Google's image hosts (`player::allowed_image_url`).
@@ -147,7 +162,8 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   a monitor, when Wayland reports scale 1, so on a scaled screen (KDE at
   150 %, GTK scale 2) the window came back twice as big, larger than a 4K
   monitor.
-- Settings (theme, sidebar side, Discord, volume) are saved in
+- Settings (theme, sidebar side, Discord, volume, update channel and a
+  skipped update) are saved in
   `settings.json` in the app's config folder.
 - **Volume is kept** (`Hub::keep_volume`): YouTube Music starts every song,
   and every app start, at 100%. The slider sets the volume through YouTube's
@@ -263,7 +279,7 @@ Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 ### Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, release picking, window size
+cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```
@@ -409,10 +425,30 @@ The `checks` job fails in seconds if the tag isn't `v` + the Cargo.toml
 version, `prerelease` isn't a boolean, or CHANGELOG.md has no notes for that
 version.
 
-**Release notes in the app:** About's Release notes button opens a dialog
-(the SmartHome app's, with its grow-from-the-button animation) instead of
-the browser. `releases.rs` asks GitHub's API for the releases and picks the
-running version's (or the newest, for a local build without one); the
-release's Markdown is drawn by `renderNotes` in `app.js`, escaped first so
-it can't become HTML. Links in it and View on GitHub open in the browser.
-The notes are fetched once per run.
+**Updates in the app** (`updates.rs`, as in the SmartHome app). About shows
+the update status (Up to date / Update available / Newer than all
+releases), the platform and how it was installed, and when it last checked.
+
+- **Channel:** Settings → General → Pre-release updates. Off lists only
+  normal releases, on only pre-releases. It defaults to the running
+  version's kind, so a beta checks pre-releases.
+- **When:** at startup and every 24 hours (looked at hourly, so a computer
+  that slept catches up). A newer version that can be installed here opens
+  the update dialog with its notes: Update, or Skip (that version isn't
+  offered again; the next one is).
+- **About's one button:** Check for updates; Update when the channel's newest
+  is newer; Downgrade when the running version is newer than everything in
+  the channel. Update and Downgrade open the same dialog as confirmation.
+  It only ever targets the channel's newest version.
+- **Installing:** downloads this platform's file from the release
+  (the AppImage or the portable exe; debug builds never), checks it is an
+  ELF or exe, and swaps it in: the AppImage is replaced, the running exe is
+  renamed to `<exe>.old` (deleted on the next start). Then the app
+  restarts. The download address is looked up again in Rust, never taken
+  from the page, and must be under this repo's releases. Not possible for
+  the Arch package (pacman owns it) or debug builds: About says why.
+- **Release notes:** the dialog (the SmartHome app's, with its
+  grow-from-the-button animation) shows what Update would install, else the
+  running version's, else the newest. The Markdown is drawn by `renderNotes`
+  in `app.js`, escaped first so it can't become HTML. Links in it and View
+  on GitHub open in the browser.

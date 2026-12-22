@@ -39,8 +39,10 @@
     return m ? {text: (a.textContent || '').trim(), browseId: m[1]} : null;
   }).filter(Boolean);
   // YouTube Music's own player state (its Redux-style store): repeat and
-  // shuffle. The like status is on the player bar's like buttons.
-  const queueState = document.querySelector('ytmusic-player-queue')?.queue?.store?.getState?.()?.queue;
+  // shuffle, and for audio only its audio-only flag and Song/Video mode.
+  // The like status is on the player bar's like buttons.
+  const appState = document.querySelector('ytmusic-player-queue')?.queue?.store?.getState?.();
+  const queueState = appState?.queue;
   const bar = document.querySelector('ytmusic-player-bar');
   // The queue as the page shows it (js/queue.js reads the details only when
   // this key changes): every video ID in order, and which one is playing.
@@ -75,6 +77,14 @@
     repeat: queueState?.repeatMode || 'NONE',
     shuffle: !!queueState?.shuffleEnabled,
     like: bar?.querySelector('ytmusic-like-button-renderer')?.getAttribute('like-status') || 'INDIFFERENT',
-    queueKey
+    queueKey,
+    // Audio only (app.rs keep_audio_only puts these right): the store's
+    // audio-only flag, Song (ATV) or Video (OMV) mode, and the quality of
+    // whatever video plays anyway.
+    audioOnly: appState?.player?.audioOnly === true,
+    contentMode: queueState?.playbackContentMode || '',
+    quality: player?.getPlaybackQuality?.() || '',
+    // An ad is playing: YouTube's player marks itself while it does.
+    ad: !!player?.classList?.contains('ad-showing')
   };
 })()

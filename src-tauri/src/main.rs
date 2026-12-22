@@ -14,8 +14,8 @@ mod lyrics;
 mod mpris;
 mod music;
 mod player;
-mod releases;
 mod settings;
+mod updates;
 mod window_size;
 
 fn main() {

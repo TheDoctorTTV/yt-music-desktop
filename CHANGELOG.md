@@ -12,8 +12,8 @@ new empty `[Unreleased]` above it.
   now come straight from YouTube Music's API instead of through the hidden
   YouTube Music page, which is busy starting up for several seconds.
 - Covers on Home and Explore are all square, as in YouTube Music.
-- Home shows Speed dial (two rows of your most played, with History),
-  paged like YouTube Music's.
+- Home shows Speed dial (two rows of your most played), paged like
+  YouTube Music's.
 - Pages stay in a centred column on wide screens.
 - The player bar's right side works like YouTube Music's: volume (opens on
   hover, the speaker mutes), repeat, shuffle, and ⌃ for the Now playing
@@ -23,7 +23,6 @@ new empty `[Unreleased]` above it.
 - New custom interface instead of YouTube Music's own: sidebar (left or
   right), player bar, 10 themes (Amethyst by default), Settings and About.
   YouTube Music runs hidden in the background for sign-in and playback.
-  The Search page is a placeholder for now.
 - Sign-in opens Google's sign-in page in its own small window. Signed in,
   the sidebar shows your profile photo and name, with Sign out in its menu.
 - Discord Rich Presence is switched on in the app's Settings → General.
@@ -37,6 +36,28 @@ new empty `[Unreleased]` above it.
 - The profile moved to `~/.local/share/net.thedoctorttv.ytmusicdesktop/`. Sign in again after updating.
 
 ### Added
+- Search in a header at the top of every page, with suggestions while you
+  type, filters (Songs, Albums…) and a top result.
+- Lyrics and Comments tabs in the Now playing view. Lyrics come from LRCLIB
+  and LastWave Lyrics (synced, following the song; click a line to jump
+  there), or YouTube Music's own when neither has the song; the source is
+  named above them. Comments show Top or Newest, with replies.
+- History page in the sidebar (signed in).
+- Shuffle button on album and playlist pages.
+- ✕ on the player bar closes the player and clears the queue. Clicking the
+  bar's empty space opens the Now playing view; clicking its big cover
+  plays or pauses.
+- The volume and the window size are remembered; the speaker icon shows
+  the volume level.
+- Audio only: YouTube Music is kept in Song mode and asked for audio-only
+  streams, and a video that plays anyway uses the lowest quality, so the
+  hidden player isn't decoding video. Ads are played: the player bar says
+  "Ad" and seeking and skipping are off until it ends.
+- Updates: About checks for a new version at startup and every 24 hours,
+  shows the platform and when it last checked, and installs the AppImage or
+  Windows exe in place (Update, or Downgrade from a pre-release). Release
+  notes open in the app. Settings → General → Pre-release updates picks the
+  channel.
 - Home (with mood filters, more shelves as you scroll) and Explore (new
   releases, charts, moods and genres), from YouTube Music's own data.
 - Album, playlist and artist pages. Click a cover or title to open it, hover
@@ -56,7 +77,8 @@ new empty `[Unreleased]` above it.
 - The connection-error message in the status bar.
 - The `--debug` and `--menubar` launch options and the App menu. Full
   logging is now in debug builds only.
-- Lyrics are not shown until they move into the new side panel.
+- Lyrics from Genius, KuGou, Lyrics.ovh and SimpMusic, and the lyrics
+  source choice: the app picks the best of the free sources itself.
 
 ## [1.2.0] - 2026-10-09
 
