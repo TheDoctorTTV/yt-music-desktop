@@ -21,9 +21,9 @@ platforms=("$@")
 # Needs not listed here (clang, lld, llvm) have the same name everywhere.
 pkgs_for() {
   case "$1:$2" in
-    arch:linux-libs)   echo "base-devel curl wget file openssl webkit2gtk-4.1 librsvg xdotool gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav" ;;
-    debian:linux-libs) echo "build-essential pkg-config curl wget file libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav" ;;
-    fedora:linux-libs) echo "gcc gcc-c++ make pkgconf-pkg-config curl wget file openssl-devel webkit2gtk4.1-devel librsvg2-devel libxdo-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav" ;;
+    arch:linux-libs)   echo "base-devel curl wget file patchelf openssl webkit2gtk-4.1 librsvg xdotool gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav" ;;
+    debian:linux-libs) echo "build-essential pkg-config curl wget file patchelf libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav" ;;
+    fedora:linux-libs) echo "gcc gcc-c++ make pkgconf-pkg-config curl wget file patchelf openssl-devel webkit2gtk4.1-devel librsvg2-devel libxdo-devel gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav" ;;
     *)                 echo "$2" ;;
   esac
 }
@@ -50,9 +50,10 @@ command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://
 
 setup_linux() {
   say "Checking Linux build dependencies…"
-  # GStreamer's plugins play the audio and video inside WebKitGTK.
+  # GStreamer's plugins play the audio and video inside WebKitGTK; patchelf
+  # is what linuxdeploy's GStreamer plugin uses to bundle them in the AppImage.
   if ! pkg-config --exists webkit2gtk-4.1 2>/dev/null || ! command -v gst-inspect-1.0 >/dev/null \
-     || ! gst-inspect-1.0 matroskademux >/dev/null 2>&1; then
+     || ! gst-inspect-1.0 matroskademux >/dev/null 2>&1 || ! command -v patchelf >/dev/null; then
     pkg_install linux-libs
   fi
   if ! cargo tauri --version >/dev/null 2>&1; then

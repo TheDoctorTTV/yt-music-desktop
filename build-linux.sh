@@ -14,6 +14,8 @@ parse_debug_flag "${1:-}"
 if ! pkg-config --exists webkit2gtk-4.1 2>/dev/null || ! cargo tauri --version >/dev/null 2>&1; then
   fail "Build dependencies missing. Run ./install-deps.sh first."
 fi
+# linuxdeploy's GStreamer plugin (bundleMediaFramework) stops without it.
+command -v patchelf >/dev/null || fail "patchelf is missing (it bundles GStreamer). Run ./install-deps.sh first."
 
 say "Building YouTube Music Desktop $VERSION$DEBUG_SUFFIX for Linux (AppImage)…"
 # linuxdeploy ships an old 'strip' that chokes on binaries from current toolchains.

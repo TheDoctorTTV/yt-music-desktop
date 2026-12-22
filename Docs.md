@@ -303,7 +303,10 @@ distrobox enter ytmd-build
 ```
 
 `bundleMediaFramework` in `tauri.conf.json` bundles GStreamer, which plays
-the music. `build-linux.sh` also bundles the build system's
+the music; linuxdeploy's GStreamer plugin needs `patchelf` for that (the
+first CI run failed without it, so `install-deps.sh`, the workflow and
+`build-linux.sh` all see to it). In CI the AppImage build runs with
+`--verbose`, so linuxdeploy's own errors show in the log. `build-linux.sh` also bundles the build system's
 `libgpg-error.so.0`, which linuxdeploy skips but the bundled libgcrypt needs.
 
 ### Arch package
