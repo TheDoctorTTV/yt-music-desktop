@@ -46,6 +46,7 @@ const ICONS = {
   refresh: '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
   "chevron-left": '<path d="M15 6l-6 6l6 6"/>',
   "chevron-right": '<path d="M9 6l6 6l-6 6"/>',
+  x: '<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>',
   "arrow-left": '<path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/>',
   radio: '<path d="M18.364 19.364a9 9 0 1 0 -12.728 0"/><path d="M15.536 16.536a5 5 0 1 0 -7.072 0"/><path d="M11 13a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/>',
   alert: '<path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/>',
@@ -478,7 +479,7 @@ const FEEDS = {
   home: { browseId: "FEmusic_home", params: null, feed: "#home-feed", chips: "#home-chips" },
   explore: { browseId: "FEmusic_explore", params: null, feed: "#explore-feed" },
 };
-const views = []; // Back history of the view page: [{ browseId, params, kind }]
+const views = []; // Back history of the view page: [{ browseId, params, kind }] or [{ search, params }]
 let viewToken = 0;
 let more = null; // what scrolling to the bottom loads next: { load, busy }
 
@@ -667,8 +668,9 @@ function markPlaying(root = document) {
 /** The track-list shelf of a page whose tracks continue (long playlists). */
 const trackShelf = (root) => $$(".shelf", root).find((el) => el._shelf?.continuation);
 
-/** Load more when scrolled near the bottom: page shelves or more tracks. */
-function setMore(root, pageContinuation) {
+/** Load more when scrolled near the bottom: page shelves or more tracks.
+    Search results continue through search_more instead of browse_more. */
+function setMore(root, pageContinuation, command = "browse_more") {
   let token = pageContinuation;
   more = {
     busy: false,
@@ -676,7 +678,7 @@ function setMore(root, pageContinuation) {
       const shelfEl_ = trackShelf(root);
       const next = shelfEl_ ? shelfEl_._shelf.continuation : token;
       if (!next) { more = null; return; }
-      const answer = await invoke("browse_more", { continuation: next });
+      const answer = await invoke(command, { continuation: next });
       if (shelfEl_) {
         const list = $(".tracks, .list, .grid", shelfEl_);
         answer.items.forEach((i) => list.append(shelfEl_._shelf.layout === "grid" ? card(i) : songRow(i, shelfEl_._shelf.layout === "tracks")));
@@ -748,7 +750,7 @@ function drawChips(name, chips) {
 
 /* ------------------------------------------------ the view page */
 async function openView(target, push = true) {
-  if (!target?.browseId) return;
+  if (!target?.browseId && !target?.search) return;
   closeNow(); // a link in the Now playing view opens its page behind it
   if (push) views.push(target);
   const token = ++viewToken;
@@ -757,6 +759,15 @@ async function openView(target, push = true) {
   const body = $("#view-body");
   body.replaceChildren(stateEl("loading"));
   try {
+    if (target.search) {
+      const results = await invoke("search", { query: target.search, params: target.params ?? null });
+      if (token !== viewToken) return;
+      body.replaceChildren(...searchEls(target, results));
+      markPlaying(body);
+      setMore(body, null, "search_more");
+      checkMore();
+      return;
+    }
     const page = await invoke("browse", { browseId: target.browseId, params: target.params ?? null });
     if (token !== viewToken) return;
     body.replaceChildren(
@@ -768,7 +779,8 @@ async function openView(target, push = true) {
     checkMore();
   } catch (e) {
     if (token !== viewToken) return;
-    body.replaceChildren(stateEl("error", `Couldn't load this page: ${e}`, () => openView(target, false)));
+    const what = target.search ? "search" : "page";
+    body.replaceChildren(stateEl("error", `Couldn't load this ${what}: ${e}`, () => openView(target, false)));
   }
 }
 
@@ -778,6 +790,192 @@ function goBack() {
   const previous = views[views.length - 1];
   if (previous) openView(previous, false);
   else { showSection(`page-${currentPage}`); if (FEEDS[currentPage]) loadFeed(currentPage); }
+}
+
+/* ------------------------------------------------ search
+   The box in the header: suggestions while typing (arrow keys move through
+   them, Enter or a click picks one), and the results in the view page, so
+   Back returns to where you searched from. / or Ctrl+F jumps to the box. */
+const search = { timer: 0, token: 0, active: -1, options: [] };
+
+function searchFor(query, params = null) {
+  query = query.trim();
+  if (!query) return;
+  const input = $("#search-input");
+  input.value = query;
+  $("#search-clear").hidden = false;
+  closeSuggest();
+  input.blur();
+  openView({ search: query, params });
+}
+
+/** The results page: the query, filter chips, the top result, then the results. */
+function searchEls(target, results) {
+  const chips = results.filters.length
+    ? h("div", { class: "chips" }, results.filters.map((f) => h("button", {
+      class: `chip${f.selected ? " selected" : ""}`,
+      onclick: () => {
+        if (f.selected) return;
+        // A filter replaces this page in the Back history instead of adding one.
+        const next = { search: target.search, params: f.params ?? null };
+        views[views.length - 1] = next;
+        openView(next, false);
+      },
+    }, f.text)))
+    : null;
+  const shelves = results.shelves.map(shelfEl);
+  const empty = !results.top && !results.shelves.length
+    ? stateEl("error", `No results for “${target.search}”.`)
+    : null;
+  return [h("div", { class: "banner" }, h("h2", {}, target.search)), chips,
+    results.top ? topResultEl(results.top) : null, ...shelves, empty].filter(Boolean);
+}
+
+function topResultEl(top) {
+  const it = top.item;
+  const button = it.play
+    ? h("button", { class: "btn primary small", onclick: (e) => { e.stopPropagation(); play(it.play); } },
+      h("span", { icon: "play", class: "btn-fill" }), it.kind === "artist" ? "Shuffle" : "Play")
+    : null;
+  return h("section", { class: "shelf" },
+    h("div", { class: "shelf-head" }, h("div", {}, h("h3", {}, "Top result"))),
+    h("div", { class: "top-result" },
+      h("div", { class: `top-card${it.round ? " round" : ""}`, onclick: () => activate(it) },
+        h("div", { class: "top-art" }, picture(it.thumbnail, iconFor(it))),
+        h("div", { class: "top-text" },
+          h("div", { class: "top-title", title: it.title }, it.title),
+          h("div", { class: "top-sub runs" }, runs(it.subtitle)),
+          button)),
+      top.items.length ? h("div", { class: "tracks top-items" }, top.items.map((i) => songRow(i, false))) : null));
+}
+
+async function suggest() {
+  const input = $("#search-input");
+  const text = input.value;
+  const token = ++search.token;
+  if (!text.trim()) { closeSuggest(); return; }
+  let answer;
+  try {
+    answer = await invoke("search_suggestions", { input: text });
+  } catch (e) {
+    dlog(`search suggestions failed: ${e}`, "WARN");
+    return;
+  }
+  if (token !== search.token || document.activeElement !== input) return;
+  drawSuggest(text, answer);
+}
+
+/** The typed part in bold, as YouTube Music shows it. */
+function highlight(query, typed) {
+  const t = typed.trim().toLowerCase();
+  if (t && query.toLowerCase().startsWith(t)) return h("span", {}, h("b", {}, query.slice(0, t.length)), query.slice(t.length));
+  return h("span", {}, query);
+}
+
+function drawSuggest(typed, answer) {
+  const box = $("#search-suggest");
+  search.options = [];
+  search.active = -1;
+  const option = (el, pick) => {
+    const i = search.options.length;
+    el.id = `sg-${i}`;
+    el.setAttribute("role", "option");
+    // Keep the focus in the box while clicking.
+    el.addEventListener("pointerdown", (e) => e.preventDefault());
+    el.addEventListener("click", pick);
+    el.addEventListener("pointermove", () => { if (search.active !== i) setActive(i); });
+    search.options.push({ el, pick });
+    return el;
+  };
+  const queries = answer.queries.map((q) => option(
+    h("div", { class: "sg sg-query" }, h("span", { class: "sg-icon", icon: "search" }), highlight(q, typed)),
+    () => searchFor(q)));
+  const items = answer.items.map((it) => option(
+    h("div", { class: "sg sg-item" },
+      h("div", { class: `thumb${it.round ? " round" : ""}` }, picture(it.thumbnail, iconFor(it))),
+      h("div", { class: "song-text" },
+        h("div", { class: "song-title" }, it.title),
+        h("div", { class: "song-sub" }, it.subtitle.map((r) => r.text).join("")))),
+    () => { closeSuggest(); $("#search-input").blur(); activate(it); }));
+  box.replaceChildren(...queries, queries.length && items.length ? h("div", { class: "sg-sep" }) : null, ...items);
+  const open = search.options.length > 0;
+  box.hidden = !open;
+  $("#search-input").setAttribute("aria-expanded", String(open));
+}
+
+function setActive(i) {
+  search.active = i;
+  search.options.forEach((o, j) => o.el.classList.toggle("active", j === i));
+  const input = $("#search-input");
+  if (i >= 0) input.setAttribute("aria-activedescendant", `sg-${i}`);
+  else input.removeAttribute("aria-activedescendant");
+}
+
+function moveSuggest(step) {
+  const n = search.options.length;
+  let i = search.active + step;
+  if (i < -1) i = n - 1;
+  if (i >= n) i = -1; // past either end: back to what you typed
+  setActive(i);
+  search.options[i]?.el.scrollIntoView({ block: "nearest" });
+}
+
+function closeSuggest() {
+  search.token++; // drops an answer still on its way
+  clearTimeout(search.timer);
+  search.options = [];
+  search.active = -1;
+  $("#search-suggest").hidden = true;
+  const input = $("#search-input");
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+
+function wireSearch() {
+  const form = $("#search");
+  const input = $("#search-input");
+  const clear = $("#search-clear");
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const chosen = search.options[search.active];
+    if (chosen) chosen.pick();
+    else searchFor(input.value);
+  });
+  input.addEventListener("input", () => {
+    clear.hidden = !input.value;
+    clearTimeout(search.timer);
+    search.timer = setTimeout(suggest, 150);
+  });
+  input.addEventListener("focus", () => { if (input.value.trim()) suggest(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!search.options.length) return;
+      e.preventDefault();
+      moveSuggest(e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === "Escape") {
+      // Closes the suggestions first; the Now playing view stays open.
+      e.stopPropagation();
+      if (!$("#search-suggest").hidden) closeSuggest();
+      else input.blur();
+    }
+  });
+  clear.addEventListener("click", () => {
+    input.value = "";
+    clear.hidden = true;
+    closeSuggest();
+    input.focus();
+  });
+  document.addEventListener("pointerdown", (e) => { if (!form.contains(e.target)) closeSuggest(); });
+  document.addEventListener("keydown", (e) => {
+    const typing = e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]");
+    const ctrlF = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f";
+    if ((e.key === "/" && !typing) || ctrlF) {
+      e.preventDefault();
+      closeNow();
+      input.focus();
+      input.select();
+    }
+  });
 }
 
 function wireMusic() {
@@ -890,6 +1088,18 @@ function wirePlayer() {
   });
   $("#btn-expand").addEventListener("click", () => (nowOpen() ? closeNow() : openNow()));
   $("#np-art").addEventListener("click", () => (nowOpen() ? closeNow() : openNow()));
+  // The bar's empty space does what ⌃ does, as in YouTube Music. Buttons,
+  // links, the seek row (a near miss of the thin slider shouldn't open it)
+  // and the volume slider keep their own clicks.
+  $("#player").addEventListener("click", (e) => {
+    if (e.target.closest("button, input, a, .seek, .vol")) return;
+    if (getSelection()?.toString()) return;
+    nowOpen() ? closeNow() : openNow();
+  });
+  // Clicking the big cover in the Now playing view plays or pauses.
+  $("#now-cover").addEventListener("click", () => {
+    if (player?.available) call("player_command", { action: "toggle" });
+  });
   $("#now-tabs").addEventListener("click", (e) => {
     const tab = e.target.closest("[data-tab]");
     if (tab) showNowTab(tab.dataset.tab);
@@ -935,6 +1145,210 @@ function wirePlayer() {
       call("quit");
     }
   });
+}
+
+/* ================================================================ release notes
+   About's Release notes button opens the running version's notes from
+   GitHub in a dialog instead of the browser, as the SmartHome app does.
+   GitHub's notes are Markdown; renderNotes draws the common parts
+   (headings, lists, bold, `code`, code blocks, links, rules). Everything is
+   escaped first, so text in a release can never become HTML, and links only
+   open http(s) addresses, in the browser. */
+function inlineMd(text) {
+  // Split out `code` first so nothing inside it is touched.
+  return text.split(/(`[^`]+`)/).map((part) => {
+    if (/^`[^`]+`$/.test(part)) return `<code>${esc(part.slice(1, -1))}</code>`;
+    let out = esc(part);
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a data-url="${u}">${t}</a>`);
+    out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, u) => `${pre}<a data-url="${u}">${u}</a>`);
+    out = out.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    return out;
+  }).join("");
+}
+
+function renderNotes(md) {
+  const out = [];
+  let para = [], list = null, code = null;
+  const flushPara = () => { if (para.length) out.push(`<p>${inlineMd(para.join(" "))}</p>`); para = []; };
+  const flushList = () => { if (list) out.push(`<ul>${list.map((li) => `<li>${inlineMd(li)}</li>`).join("")}</ul>`); list = null; };
+  for (const line of md.replace(/\r\n?/g, "\n").split("\n")) {
+    if (code) {
+      if (/^\s*```/.test(line)) { out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`); code = null; }
+      else code.push(line);
+      continue;
+    }
+    let m;
+    if (/^\s*```/.test(line)) { flushPara(); flushList(); code = []; }
+    else if (!line.trim()) { flushPara(); flushList(); }
+    else if ((m = line.match(/^\s*(#{1,6})\s+(.*)$/))) {
+      flushPara(); flushList();
+      const tag = m[1].length <= 2 ? "h4" : "h5";
+      out.push(`<${tag}>${inlineMd(m[2].replace(/\s*#+\s*$/, ""))}</${tag}>`);
+    }
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); }
+    else if ((m = line.match(/^\s*[-*+]\s+(.*)$/))) { flushPara(); (list ||= []).push(m[1]); }
+    else if (list && /^\s+\S/.test(line)) list[list.length - 1] += " " + line.trim(); // wrapped list item
+    else { flushList(); para.push(line.trim()); }
+  }
+  if (code) out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+  flushPara(); flushList();
+  return out.join("");
+}
+
+/* The pop-up grows out of the button it was opened from and shrinks back
+   into it (the SmartHome app's morph): a ghost box travels between the
+   two while the card fades in or out. The button is hidden meanwhile, so
+   it looks lifted out of the page. */
+const MORPH_OPEN_MS = 440;
+const MORPH_CLOSE_MS = 360;
+const MORPH_EASE = "cubic-bezier(.2,.9,.25,1)";
+
+function setMorphHidden(sel) {
+  let st = $("#morph-hide");
+  if (!st) {
+    st = document.createElement("style");
+    st.id = "morph-hide";
+    document.head.append(st);
+  }
+  st.textContent = sel ? `${sel} { visibility: hidden !important; }` : "";
+}
+
+/** The source's box and look, or null if it's gone or off screen. */
+function morphSource(sel) {
+  const el = sel && $(sel);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width || r.bottom < 0 || r.top > innerHeight) return null;
+  const cs = getComputedStyle(el);
+  const clear = cs.backgroundColor === "rgba(0, 0, 0, 0)" || cs.backgroundColor === "transparent";
+  // Pill buttons use a 999px radius: clamp it to half the height so the
+  // corners round off smoothly into the card's.
+  const radius = `${Math.min(parseFloat(cs.borderRadius) || 0, r.height / 2, r.width / 2)}px`;
+  return { r, bg: clear ? null : cs.backgroundColor, radius };
+}
+
+const ghostBox = (r) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+
+/** Stops a morph that's still running (a quick open-close-open). */
+function stopMorph(modal) {
+  const m = modal._morph;
+  if (!m) return null;
+  m.anims.forEach((a) => a.cancel());
+  m.ghost?.remove();
+  modal._morph = null;
+  return m.sel;
+}
+
+function morphOpen(modal, sel) {
+  stopMorph(modal);
+  modal._morphSel = sel;
+  modal.hidden = false;
+  if (reduceMotion()) return;
+  const card = $(".modal-card", modal);
+  const ccs = getComputedStyle(card);
+  const src = morphSource(sel);
+  const anims = [modal.animate(
+    [{ backgroundColor: "rgba(0,0,0,0)" }, { backgroundColor: getComputedStyle(modal).backgroundColor }],
+    { duration: MORPH_OPEN_MS, easing: "ease-out" })];
+  modal._morph = { anims, ghost: null, sel };
+  if (!src) {
+    anims.push(card.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }],
+      { duration: 260, easing: MORPH_EASE }));
+    return;
+  }
+  setMorphHidden(sel);
+  const ghost = h("div", { class: "morph-ghost" });
+  modal.prepend(ghost);
+  modal._morph.ghost = ghost;
+  const g = ghost.animate([
+    { ...ghostBox(src.r), borderRadius: src.radius, backgroundColor: src.bg || ccs.backgroundColor },
+    { ...ghostBox(card.getBoundingClientRect()), borderRadius: ccs.borderRadius, backgroundColor: ccs.backgroundColor },
+  ], { duration: MORPH_OPEN_MS, easing: MORPH_EASE, fill: "forwards" });
+  // The card's content appears once the ghost is most of the way there.
+  anims.push(g, card.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }],
+    { duration: MORPH_OPEN_MS, easing: "ease-out" }));
+  g.onfinish = () => { ghost.remove(); modal._morph = null; };
+}
+
+function morphClose(modal) {
+  const sel = stopMorph(modal) ?? modal._morphSel;
+  modal._morphSel = null;
+  const finish = () => { modal.hidden = true; setMorphHidden(null); stopMorph(modal); };
+  if (modal.hidden || reduceMotion()) { finish(); return; }
+  const card = $(".modal-card", modal);
+  const ccs = getComputedStyle(card);
+  const dst = morphSource(sel);
+  const anims = [modal.animate(
+    [{ backgroundColor: getComputedStyle(modal).backgroundColor }, { backgroundColor: "rgba(0,0,0,0)" }],
+    { duration: MORPH_CLOSE_MS, easing: "ease-in", fill: "forwards" })];
+  modal._morph = { anims, ghost: null, sel };
+  if (!dst) {
+    const f = card.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.96)" }],
+      { duration: 200, easing: "ease-in", fill: "forwards" });
+    anims.push(f);
+    f.onfinish = finish;
+    return;
+  }
+  const ghost = h("div", { class: "morph-ghost" });
+  modal.prepend(ghost);
+  modal._morph.ghost = ghost;
+  const g = ghost.animate([
+    { ...ghostBox(card.getBoundingClientRect()), borderRadius: ccs.borderRadius, backgroundColor: ccs.backgroundColor },
+    { ...ghostBox(dst.r), borderRadius: dst.radius, backgroundColor: dst.bg || ccs.backgroundColor },
+  ], { duration: MORPH_CLOSE_MS, easing: MORPH_EASE, fill: "forwards" });
+  // Content goes first, so only the shape travels back.
+  anims.push(g, card.animate([{ opacity: 1 }, { opacity: 0, offset: 0.35 }, { opacity: 0 }],
+    { duration: MORPH_CLOSE_MS, fill: "forwards" }));
+  g.onfinish = finish;
+}
+
+let releaseNotes = null; // fetched once, then kept
+
+function showNotes(r) {
+  $("#notes-title").textContent = r.name && r.name !== r.version ? r.name : `Version ${r.version}`;
+  const date = r.date ? new Date(r.date).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) : "";
+  $("#notes-meta").textContent = [`v${r.version}`, date, r.installed ? "installed" : "newest release"].filter(Boolean).join(" · ");
+  $("#notes-body").innerHTML = r.body ? renderNotes(r.body) : `<p class="notes-empty">This release has no notes.</p>`;
+  $("#notes-body").scrollTop = 0;
+  $("#notes-github").hidden = !r.url;
+}
+
+async function openReleaseNotes() {
+  const modal = $("#notes-modal");
+  if (releaseNotes) showNotes(releaseNotes);
+  else {
+    $("#notes-title").textContent = "Release notes";
+    $("#notes-meta").textContent = "";
+    $("#notes-github").hidden = true;
+    $("#notes-body").replaceChildren(stateEl("loading"));
+  }
+  morphOpen(modal, "#btn-releases");
+  if (releaseNotes) return;
+  try {
+    releaseNotes = await invoke("release_notes");
+    if (!modal.hidden) showNotes(releaseNotes);
+  } catch (e) {
+    dlog(`release notes failed: ${e}`, "WARN");
+    if (!modal.hidden) $("#notes-body").replaceChildren(stateEl("error", `Couldn't load the release notes: ${e}`, openReleaseNotes));
+  }
+}
+
+const closeReleaseNotes = () => morphClose($("#notes-modal"));
+
+function wireReleaseNotes() {
+  const modal = $("#notes-modal");
+  $("#btn-releases").addEventListener("click", openReleaseNotes);
+  $("#notes-close").addEventListener("click", closeReleaseNotes);
+  $("#notes-github").addEventListener("click", () => releaseNotes?.url && call("open_external", { url: releaseNotes.url }));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeReleaseNotes();
+    const link = e.target.closest("a[data-url]");
+    if (link) call("open_external", { url: link.dataset.url });
+  });
+  // Esc closes the dialog first, before anything behind it.
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.hidden) { e.preventDefault(); e.stopPropagation(); closeReleaseNotes(); }
+  }, true);
 }
 
 /* ================================================================ now playing
@@ -1145,6 +1559,8 @@ async function start() {
   wireSettings();
   wirePlayer();
   wireMusic();
+  wireSearch();
+  wireReleaseNotes();
   // First, before anything else is awaited: Home doesn't depend on it.
   loadFeed("home");
 

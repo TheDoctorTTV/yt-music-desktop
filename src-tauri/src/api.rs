@@ -177,16 +177,28 @@ impl Api {
         }
         let lap = Instant::now();
         let data: Value = serde_json::from_str(&text).map_err(|e| Failure::Other(format!("not JSON: {e}")))?;
+        let answered = answered_signed_in(&data);
         debug!(
-            "API {endpoint} #{id} done in {} ms: config {config_ms} ms, cookies {cookies_ms} ms ({} cookies), \
-             server {server_ms} ms, download {download_ms} ms, JSON {} ms, {} KB, HTTP {}, signed in {}",
+            "API {endpoint} #{id} done in {} ms: config {config_ms} ms, cookies {cookies_ms} ms ({} cookies, \
+             SAPISID {}), server {server_ms} ms, download {download_ms} ms, JSON {} ms, {} KB, HTTP {}, \
+             config signed in {}, answered signed in {}",
             started.elapsed().as_millis(),
             cookies.count,
+            cookies.sapisid.is_some(),
             lap.elapsed().as_millis(),
             text.len() / 1024,
             status.as_u16(),
-            config.signed_in
+            config.signed_in,
+            answered.map_or("unknown".into(), |a| a.to_string())
         );
+        if cookies.sapisid.is_some() && answered == Some(false) {
+            // The cookies say signed in but YouTube didn't accept them:
+            // the names (never the values) show what was sent.
+            warn!(
+                "API {endpoint} #{id}: sent sign-in cookies but YouTube answered as signed out. Cookies sent: {}",
+                cookies.names.join(", ")
+            );
+        }
         Ok(data)
     }
 
@@ -277,7 +289,25 @@ impl Api {
         })
         .await;
         match read {
-            Ok(Ok(list)) => Cookies::new(list.iter().map(|c| (c.name().to_string(), c.value().to_string())).collect()),
+            Ok(Ok(list)) => {
+                let cookies = Cookies::new(list.iter().map(|c| (c.name().to_string(), c.value().to_string())).collect());
+                if cookies.sapisid.is_some() {
+                    return cookies;
+                }
+                // No sign-in cookie for the URL: check the whole store, in
+                // case the URL lookup missed the .youtube.com ones.
+                match self.all_cookies().await {
+                    Some(all) if all.sapisid.is_some() => {
+                        warn!(
+                            "The engine's cookies for {ORIGIN} had no SAPISID but the cookie store does; \
+                             using the store's ({} cookies)",
+                            all.count
+                        );
+                        all
+                    }
+                    _ => cookies,
+                }
+            }
             Ok(Err(e)) => {
                 warn!("Couldn't read the engine's cookies: {e}");
                 Cookies::new(Vec::new())
@@ -290,6 +320,45 @@ impl Api {
     }
 }
 
+impl Api {
+    /// Every cookie in the engine's store that music.youtube.com would get.
+    async fn all_cookies(&self) -> Option<Cookies> {
+        let engine = self.engine.clone();
+        let list = tauri::async_runtime::spawn_blocking(move || engine.cookies()).await.ok()?.ok()?;
+        let host = Url::parse(ORIGIN).ok()?.host_str()?.to_string();
+        // The most specific domain wins when a name is set on several.
+        let mut matching: Vec<_> = list
+            .iter()
+            .filter(|c| c.domain().is_some_and(|d| domain_matches(&host, d)))
+            .map(|c| (c.domain().unwrap_or_default().len(), c.name().to_string(), c.value().to_string()))
+            .collect();
+        matching.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut seen = std::collections::HashSet::new();
+        let pairs = matching.into_iter().filter(|(_, n, _)| seen.insert(n.clone())).map(|(_, n, v)| (n, v)).collect();
+        Some(Cookies::new(pairs))
+    }
+}
+
+/// Whether a cookie set for `domain` (".youtube.com" or "music.youtube.com")
+/// is sent to `host`.
+fn domain_matches(host: &str, domain: &str) -> bool {
+    let domain = domain.trim_start_matches('.');
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
+/// YouTube's own note of whether it treated a request as signed in
+/// (`responseContext.serviceTrackingParams[].params[]`, key `logged_in`).
+fn answered_signed_in(data: &Value) -> Option<bool> {
+    data.pointer("/responseContext/serviceTrackingParams")?
+        .as_array()?
+        .iter()
+        .filter_map(|service| service.get("params")?.as_array())
+        .flatten()
+        .find(|param| param.get("key").and_then(Value::as_str) == Some("logged_in"))
+        .and_then(|param| param.get("value")?.as_str())
+        .map(|value| value == "1")
+}
+
 enum Failure {
     /// 400/401/403: the config may be out of date.
     Refused(u16),
@@ -299,6 +368,8 @@ enum Failure {
 struct Cookies {
     header: String,
     count: usize,
+    /// Names only, for the log.
+    names: Vec<String>,
     sapisid: Option<String>,
 }
 
@@ -307,7 +378,8 @@ impl Cookies {
         let find = |name: &str| list.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
         let sapisid = find("SAPISID").or_else(|| find("__Secure-3PAPISID"));
         let header = list.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join("; ");
-        Self { header, count: list.len(), sapisid }
+        let names = list.iter().map(|(n, _)| n.clone()).collect();
+        Self { header, count: list.len(), names, sapisid }
     }
 
     /// Signed-in requests are signed: SHA-1 of "<time> <SAPISID> <origin>",
@@ -387,6 +459,27 @@ fn cut(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cookie_domains_match_the_host_and_its_parents() {
+        assert!(domain_matches("music.youtube.com", ".youtube.com"));
+        assert!(domain_matches("music.youtube.com", "music.youtube.com"));
+        assert!(!domain_matches("music.youtube.com", ".google.com"));
+        assert!(!domain_matches("music.youtube.com", "notyoutube.com"));
+    }
+
+    #[test]
+    fn reads_whether_youtube_answered_signed_in() {
+        let reply = |v: &str| {
+            serde_json::json!({"responseContext": {"serviceTrackingParams": [
+                {"service": "CSI", "params": [{"key": "c", "value": "WEB_REMIX"}]},
+                {"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": v}]}
+            ]}})
+        };
+        assert_eq!(answered_signed_in(&reply("1")), Some(true));
+        assert_eq!(answered_signed_in(&reply("0")), Some(false));
+        assert_eq!(answered_signed_in(&serde_json::json!({})), None);
+    }
 
     #[test]
     fn ytcfg_objects_are_merged_and_other_calls_skipped() {

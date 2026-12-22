@@ -46,6 +46,9 @@ pub fn run() {
             commands::player_command,
             commands::browse,
             commands::browse_more,
+            commands::search,
+            commands::search_more,
+            commands::search_suggestions,
             commands::play,
             commands::get_queue,
             commands::get_settings,
@@ -53,19 +56,24 @@ pub fn run() {
             commands::sign_in,
             commands::sign_out,
             commands::open_external,
+            commands::release_notes,
             commands::quit,
             commands::debug_logs,
             commands::debug_log,
             commands::debug_engine,
         ])
         // The hidden engine would keep the app running: closing the main
-        // window quits.
-        .on_window_event(|window, event| {
-            if window.label() == "main" {
-                if let WindowEvent::Destroyed = event {
-                    window.app_handle().exit(0);
-                }
+        // window quits. The engine is never destroyed: playback and the
+        // API depend on it, so its close button (when Debug shows it) only
+        // hides it again, and "Show engine window" reopens the same one.
+        .on_window_event(|window, event| match (window.label(), event) {
+            ("main", WindowEvent::Destroyed) => window.app_handle().exit(0),
+            ("engine", WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                let _ = window.hide();
+                info!("Engine window closed by its close button; hidden instead");
             }
+            _ => {}
         })
         .setup(|app| {
             setup(app.handle())?;

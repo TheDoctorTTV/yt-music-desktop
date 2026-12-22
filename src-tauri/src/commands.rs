@@ -10,7 +10,7 @@ use tauri::{AppHandle, State, Url};
 
 use crate::api::Api;
 use crate::app::{EngineStatus, Hub};
-use crate::music::{self, Browse, More, Page, Play};
+use crate::music::{self, Browse, More, Page, Play, SearchResults, Suggestions};
 use crate::settings::{Settings, Store};
 use crate::{account, desktop, log, player};
 
@@ -97,6 +97,62 @@ pub async fn browse_more(app: AppHandle, api: State<'_, Arc<Api>>, continuation:
     Ok(more)
 }
 
+/// Search, as the box in the header does. `params` is a filter chip's
+/// (Songs, Albums…); None searches everything.
+#[tauri::command]
+pub async fn search(
+    app: AppHandle,
+    api: State<'_, Arc<Api>>,
+    query: String,
+    params: Option<String>,
+) -> Result<SearchResults, String> {
+    let query = query.trim();
+    if query.is_empty() || query.chars().count() > music::MAX_QUERY {
+        return Err("Type something to search for".into());
+    }
+    let mut body = json!({ "query": query });
+    if let Some(params) = params {
+        if !music::valid_id(&params) {
+            return Err("Not a search filter".into());
+        }
+        body["params"] = params.into();
+    }
+    let data = api.call("search", body).await?;
+    crate::diag::save_reply(&app, "search", &data);
+    let results = music::search(&data);
+    crate::debug!(
+        "Parsed search: {} filters, top result {}, {} shelves ({} items), more {}",
+        results.filters.len(),
+        results.top.is_some(),
+        results.shelves.len(),
+        results.shelves.iter().map(|s| s.items.len()).sum::<usize>(),
+        results.continuation.is_some()
+    );
+    Ok(results)
+}
+
+/// More results of a filtered search (search continuations go to `search`,
+/// not `browse`).
+#[tauri::command]
+pub async fn search_more(app: AppHandle, api: State<'_, Arc<Api>>, continuation: String) -> Result<More, String> {
+    if !music::valid_id(&continuation) {
+        return Err("Not a continuation token".into());
+    }
+    let data = api.call("search", json!({ "continuation": continuation })).await?;
+    crate::diag::save_reply(&app, "search-continuation", &data);
+    Ok(music::more(&data))
+}
+
+/// Suggestions while typing in the search box.
+#[tauri::command]
+pub async fn search_suggestions(api: State<'_, Arc<Api>>, input: String) -> Result<Suggestions, String> {
+    if input.trim().is_empty() || input.chars().count() > music::MAX_QUERY {
+        return Ok(Suggestions::default());
+    }
+    let data = api.call("music/get_search_suggestions", json!({ "input": input })).await?;
+    Ok(music::suggestions(&data))
+}
+
 /// The engine's queue, for the Now playing view's Up next tab. Changes
 /// arrive as the "queue" event.
 #[tauri::command]
@@ -143,6 +199,13 @@ pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The running version's release notes from GitHub, for About's Release
+/// notes dialog.
+#[tauri::command]
+pub async fn release_notes() -> Result<crate::releases::Release, String> {
+    crate::releases::notes().await
+}
+
 #[tauri::command]
 pub fn quit(app: AppHandle) {
     app.exit(0);
@@ -180,14 +243,17 @@ pub fn debug_log(level: String, message: String) {
     log::write(level, format!("UI: {message}"));
 }
 
-/// show, hide or reload the hidden engine window.
+/// Show or reload the hidden engine window. Showing reuses the one engine
+/// window (it's never destroyed, see app.rs); its close button hides it.
 #[tauri::command]
 pub fn debug_engine(hub: State<'_, Arc<Hub>>, action: String) -> Result<(), String> {
     debug_only()?;
     crate::info!("Debug: engine {action}");
     let result = match action.as_str() {
-        "show" => hub.engine.show(),
-        "hide" => hub.engine.hide(),
+        "show" => {
+            let _ = hub.engine.unminimize();
+            hub.engine.show().and_then(|_| hub.engine.set_focus())
+        }
         "reload" => hub.engine.navigate(Url::parse(player::HOME).expect("valid URL")),
         _ => return Err(format!("Unknown engine action: {action}")),
     };

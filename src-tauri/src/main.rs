@@ -14,6 +14,7 @@ mod lyrics;
 mod mpris;
 mod music;
 mod player;
+mod releases;
 mod settings;
 
 fn main() {

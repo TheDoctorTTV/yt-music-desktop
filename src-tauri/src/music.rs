@@ -5,6 +5,8 @@
 //!
 //!   browse reply ─► Page { header, chips, shelves[ Shelf { items[ Item ] } ], continuation }
 //!   continuation reply ─► More { shelves | items, continuation }
+//!   search reply ─► SearchResults { filters, top, shelves, continuation }
+//!   suggestions reply ─► Suggestions { queries, items }
 //!
 //! Everything here is untrusted page data: image URLs are filtered through
 //! player::allowed_image_url, and IDs are checked before they're sent back.
@@ -779,6 +781,158 @@ pub fn more(data: &Value) -> More {
     out
 }
 
+// ------------------------------------------------------------------ search
+
+/// The longest search the UI may send; YouTube Music's own box allows ~150.
+pub const MAX_QUERY: usize = 200;
+
+/// A search filter chip (Songs, Albums…). `params` None is "All".
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFilter {
+    pub text: String,
+    pub params: Option<String>,
+    pub selected: bool,
+}
+
+/// The top result card: the best match, a Play/Shuffle button, and a few of
+/// its songs beside it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopResult {
+    pub item: Item,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub filters: Vec<SearchFilter>,
+    pub top: Option<TopResult>,
+    pub shelves: Vec<Shelf>,
+    /// More results of a filtered search (Songs…), loaded on scroll.
+    pub continuation: Option<String>,
+}
+
+/// While typing: suggested searches and direct matches.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestions {
+    pub queries: Vec<String>,
+    pub items: Vec<Item>,
+}
+
+/// The top result (musicCardShelfRenderer).
+fn top_result(c: &Value) -> Option<TopResult> {
+    let title = c.pointer("/title/runs/0")?;
+    let nav = title.get("navigationEndpoint").unwrap_or(&Value::Null);
+    let open = browse(nav);
+    // A song plays from its title; an artist, album or playlist from its
+    // Play/Shuffle button.
+    let play = play(nav).or_else(|| {
+        c.get("buttons")?
+            .as_array()?
+            .iter()
+            .find_map(|b| b.pointer("/buttonRenderer/command").and_then(play))
+    });
+    let video_type = str_at(nav, "/watchEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType");
+    let kind = match (&open, video_type) {
+        (Some(b), _) => b.kind.clone(),
+        (None, Some(t)) if t != "MUSIC_VIDEO_TYPE_ATV" && t != "MUSIC_VIDEO_TYPE_OMV" => "video".into(),
+        _ => "song".into(),
+    };
+    let item = Item {
+        title: title.get("text").and_then(Value::as_str).unwrap_or_default().to_string(),
+        subtitle: c.get("subtitle").map(runs).unwrap_or_default(),
+        thumbnail: thumbnail(c.get("thumbnail").unwrap_or(&Value::Null), 544),
+        round: kind == "artist",
+        open,
+        play,
+        kind,
+        ..Item::default()
+    };
+    if item.title.is_empty() || (item.open.is_none() && item.play.is_none()) {
+        return None;
+    }
+    let (items, _) = items(c.get("contents"));
+    Some(TopResult { item, items })
+}
+
+/// A search reply. Unfiltered, the results come as one item per
+/// itemSectionRenderer (no shelf titles): they're gathered into one list.
+/// Filtered (Songs, Albums…), they're a musicShelfRenderer that continues.
+pub fn search(data: &Value) -> SearchResults {
+    let mut out = SearchResults::default();
+    let list = data
+        .pointer("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer")
+        .or_else(|| find_key(data, "sectionListRenderer"));
+    let Some(list) = list else { return out };
+
+    if let Some(chips) = list.pointer("/header/chipCloudRenderer/chips").and_then(Value::as_array) {
+        for chip in chips.iter().filter_map(|c| c.get("chipCloudChipRenderer")) {
+            // The icon-only "Clear filters" chip has no text: "All" stands in for it.
+            let Some(text) = chip.get("text").map(text).filter(|t| !t.is_empty()) else { continue };
+            let params = str_at(chip, "/navigationEndpoint/searchEndpoint/params").filter(|p| valid_id(p));
+            out.filters.push(SearchFilter {
+                text,
+                params: params.map(String::from),
+                selected: chip.get("isSelected").and_then(Value::as_bool).unwrap_or(false),
+            });
+        }
+        if !out.filters.is_empty() {
+            let any = out.filters.iter().any(|f| f.selected);
+            out.filters.insert(0, SearchFilter { text: "All".into(), params: None, selected: !any });
+        }
+    }
+
+    let mut loose = Vec::new();
+    for section in list.get("contents").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(card) = section.get("musicCardShelfRenderer") {
+            if out.top.is_none() {
+                out.top = top_result(card);
+            }
+        } else if let Some(group) = section.get("itemSectionRenderer") {
+            let (found, _) = items(group.get("contents"));
+            loose.extend(found);
+        } else if let Some(shelf) = shelf(section) {
+            if out.continuation.is_none() {
+                out.continuation = shelf.continuation.clone();
+            }
+            out.shelves.push(shelf);
+        }
+    }
+    if !loose.is_empty() {
+        out.shelves.insert(0, Shelf { title: "Results".into(), layout: "list".into(), items: loose, ..Shelf::default() });
+    }
+    // The continuing shelf loads its own more; the page doesn't.
+    if out.shelves.len() == 1 {
+        out.shelves[0].continuation = out.continuation.clone();
+    }
+    out
+}
+
+/// A music/get_search_suggestions reply.
+pub fn suggestions(data: &Value) -> Suggestions {
+    let mut out = Suggestions::default();
+    let mut sections = Vec::new();
+    find_all(data, "searchSuggestionsSectionRenderer", &mut sections);
+    for section in sections {
+        for entry in section.get("contents").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(s) = entry.get("searchSuggestionRenderer") {
+                let query = str_at(s, "/navigationEndpoint/searchEndpoint/query")
+                    .map(String::from)
+                    .unwrap_or_else(|| s.get("suggestion").map(text).unwrap_or_default());
+                if !query.is_empty() {
+                    out.queries.push(query);
+                }
+            } else if let Some(found) = item(entry) {
+                out.items.push(found);
+            }
+        }
+    }
+    out
+}
+
 /// The Up next tab: the engine's queue as js/queue.js reads it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -876,6 +1030,59 @@ pub fn account(data: &Value) -> Result<player::Account, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn search_reply() {
+        let row = |title: &str, sub: &str, id: &str| json!({ "musicResponsiveListItemRenderer": {
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                    { "text": title, "navigationEndpoint": { "watchEndpoint": { "videoId": id } } }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": sub }] } } }
+            ]
+        }});
+        let data = json!({ "contents": { "tabbedSearchResultsRenderer": { "tabs": [{ "tabRenderer": { "content": {
+            "sectionListRenderer": {
+                "header": { "chipCloudRenderer": { "chips": [
+                    { "chipCloudChipRenderer": { "text": { "runs": [{ "text": "Songs" }] },
+                        "navigationEndpoint": { "searchEndpoint": { "query": "q", "params": "EgWKAQII" } } } }
+                ] } },
+                "contents": [
+                    { "musicCardShelfRenderer": {
+                        "title": { "runs": [{ "text": "Daft Punk", "navigationEndpoint": { "browseEndpoint": {
+                            "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                            "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": {
+                                "pageType": "MUSIC_PAGE_TYPE_ARTIST" } } } } }] },
+                        "subtitle": { "runs": [{ "text": "Artist" }] },
+                        "buttons": [{ "buttonRenderer": { "command": { "watchPlaylistEndpoint": {
+                            "playlistId": "RDAOni3jl65KF37F9JYsJM8DGg" } } } }],
+                        "contents": [row("One More Time", "Song", "FGBhQbmPwH8")]
+                    } },
+                    { "itemSectionRenderer": { "contents": [row("Around the World", "Song • Daft Punk", "K0HSD_i2DvA")] } },
+                    { "itemSectionRenderer": { "contents": [row("Get Lucky", "Song • Daft Punk", "5NV6Rdv1a3I")] } }
+                ]
+            } } } }] } } });
+        let r = search(&data);
+        assert_eq!(r.filters.len(), 2);
+        assert_eq!((r.filters[0].text.as_str(), r.filters[0].selected), ("All", true));
+        assert_eq!(r.filters[1].params.as_deref(), Some("EgWKAQII"));
+        let top = r.top.expect("top result");
+        assert_eq!(top.item.kind, "artist");
+        assert!(top.item.round && top.item.open.is_some());
+        assert_eq!(top.item.play.unwrap().playlist_id.as_deref(), Some("RDAOni3jl65KF37F9JYsJM8DGg"));
+        assert_eq!(top.items.len(), 1);
+        assert_eq!(r.shelves.len(), 1);
+        assert_eq!(r.shelves[0].items.len(), 2);
+        assert_eq!(r.shelves[0].items[1].title, "Get Lucky");
+    }
+
+    #[test]
+    fn suggestions_reply() {
+        let data = json!({ "contents": [{ "searchSuggestionsSectionRenderer": { "contents": [
+            { "searchSuggestionRenderer": { "suggestion": { "runs": [{ "text": "daft p", "bold": true }, { "text": "unk" }] },
+                "navigationEndpoint": { "searchEndpoint": { "query": "daft punk" } } } }
+        ] } }] });
+        assert_eq!(suggestions(&data).queries, vec!["daft punk".to_string()]);
+    }
 
     #[test]
     fn ids_are_checked() {

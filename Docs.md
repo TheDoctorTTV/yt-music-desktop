@@ -38,7 +38,15 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   - Each request sends the engine web view's own cookies
     (`cookies_for_url`, read on a blocking thread) and, when signed in, the
     `SAPISIDHASH` header YouTube Music's page sends. So requests act as the
-    signed-in account without going through the page.
+    signed-in account without going through the page. Only the plain
+    `SAPISIDHASH <time>_<hash>` form is accepted from outside the page: the
+    newer form with `_u` and the 1P/3P hashes is answered as signed out.
+  - If the URL lookup returns no `SAPISID`, the whole cookie store is read
+    instead (`cookies()`, filtered to cookies music.youtube.com would get).
+  - YouTube's reply says whether it treated the request as signed in
+    (`logged_in` in `responseContext`). The debug log shows it next to the
+    config's value, and a warning (with the cookie names, never values)
+    appears when sign-in cookies were sent but the answer is signed out.
   - Why not through the engine page: that page spends seconds starting
     YouTube Music's own app after it loads, and requests made inside it
     waited behind that (the debug log showed Home ready in the page after
@@ -50,6 +58,17 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
 - **Account:** the bottom of the sidebar shows Sign in, or once signed in
   your photo and name with a Sign out menu, from the `account/account_menu`
   API call (the one YouTube Music's own account menu makes).
+- **Search** is the box in the header, at the top of every page as in
+  YouTube Music (`/` or Ctrl+F jumps to it). While you type, suggestions
+  come from `music/get_search_suggestions` (searches, then direct matches);
+  arrow keys move through them and Enter or a click picks one. Results open
+  in the view page, so Back returns to where you searched from: filter
+  chips (All, Songs, Albums…), the top result with Play or Shuffle and a
+  few of its songs, then the results. Unfiltered, YouTube sends one result
+  per `itemSectionRenderer` with no shelf titles, so `music::search` gathers
+  them into one list. A filtered search continues as you scroll
+  (`search_more`: search continuations go to `search`, not `browse`).
+  Choosing a filter replaces the page in the Back history.
 - **Pages (Home, Explore, albums, playlists, artists)** come from the
   `browse` API call. Covers in shelves are always square, as in YouTube
   Music; video thumbnails are cropped to fit. Speed dial comes in YouTube's
@@ -65,11 +84,14 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   first thing at startup, without waiting for the engine.
 - **Player bar:** like/dislike (signed in), volume (the slider opens on
   hover; the speaker mutes), repeat (off/all/one), shuffle, and ⌃ for the
-  Now playing view. Repeat, shuffle and like press YouTube Music's own
+  Now playing view. Clicking the bar's empty space (or its cover) does what
+  ⌃ does; buttons, links, the seek row and the volume slider keep their own
+  clicks. Repeat, shuffle and like press YouTube Music's own
   buttons in the engine (`player::action`), and their state is read back
   from its store and like button by `js/player.js`.
 - **Now playing view** (⌃, the cover, Esc closes): the cover large on the
-  left and YouTube Music's tabs on the right.
+  left and YouTube Music's tabs on the right. Clicking the big cover plays
+  or pauses.
   - **Up next** is the engine's own queue. `js/player.js` reports a queue
     key (every video ID in order and which one plays); when it changes,
     `app.rs` reads the queue with `js/queue.js`, `music::queue` shapes it,
@@ -167,9 +189,12 @@ copy runs at a time.
 
 `--debug` turns on the Cargo feature `debug-page`. A debug build has:
 
-- a **Debug page** in the sidebar: buttons to show, hide or reload the
-  hidden engine window, and the **Console** (live log, Copy all). There's
-  no separate info panel: everything is in the log;
+- a **Debug page** in the sidebar: buttons to show or reload the hidden
+  engine window, and the **Console** (live log, Copy all). There's no
+  separate info panel: everything is in the log. The engine window is never
+  destroyed: its close button only hides it again (playback and the API
+  need it), so Show engine window always brings back the same, single
+  window;
 - full logging (`info!`/`debug!` in `log.rs`) to the terminal and the
   Console. Each line starts with seconds since the process started.
 
@@ -181,20 +206,20 @@ What the log records:
 | Startup | Settings loaded, main window created, engine window created, setup done, UI page loaded |
 | Engine page | Load started/finished and how long it took; the page's own timing (DNS, connect, first byte, DOM ready, load), resource counts and sizes, the slowest downloads, whether `ytcfg` and the YouTube Music app are there; status changes with the reason; URL changes; slow or lost poll answers |
 | Player | Track changes (ID, title, artist, length, album), play state changes, player actions from the UI, Play requests, each queue read (items, which plays, where autoplay starts, source, chips, Related found) |
-| API (`api.rs`) | Config fetched: time, how much of the page was read, cookie count, client version, signed in, visitor ID; config dropped and why. Each request: body, then done with time for the config, reading cookies, server, download and JSON parse, reply size, HTTP status; refused requests with the start of YouTube's answer; parse results (shelves, chips, header) and parse time |
+| API (`api.rs`) | Config fetched: time, how much of the page was read, cookie count, client version, signed in, visitor ID; config dropped and why. Each request: body, then done with time for the config, reading cookies (count, SAPISID found), server, download and JSON parse, reply size, HTTP status, signed in per the config and per YouTube's answer; a warning when sign-in cookies were sent but YouTube answered signed out; refused requests with the start of YouTube's answer; parse results (shelves, chips, header; search filters, top result, results) and parse time |
 | UI (`app.js` `dlog`, the `debug_log` command) | Script start, DOMContentLoaded, start-up done; Home/Explore requested, answer time and draw time; failed commands, script errors and unhandled rejections |
-| Parser (`music.rs`) | Sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse` reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
+| Parser (`music.rs`) | Sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse` and `search` reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
 | Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups (not lyric text) |
 
 Release builds have neither: they only print warnings, and the Debug page
 isn't in them at all. CI builds release files only.
 
-Shortcuts: Space plays/pauses, Ctrl+Q quits.
+Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 
 ### Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric matching, music.rs parsing, api.rs config and signing
+cd src-tauri && cargo test                      # Discord IPC, lyric matching, music.rs parsing, api.rs config and signing, release picking
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```
@@ -296,3 +321,11 @@ only on `main`, so run the workflow on `main` now and then to keep them warm.
 The `checks` job fails in seconds if the tag isn't `v` + the Cargo.toml
 version, `prerelease` isn't a boolean, or CHANGELOG.md has no notes for that
 version.
+
+**Release notes in the app:** About's Release notes button opens a dialog
+(the SmartHome app's, with its grow-from-the-button animation) instead of
+the browser. `releases.rs` asks GitHub's API for the releases and picks the
+running version's (or the newest, for a local build without one); the
+release's Markdown is drawn by `renderNotes` in `app.js`, escaped first so
+it can't become HTML. Links in it and View on GitHub open in the browser.
+The notes are fetched once per run.

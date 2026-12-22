@@ -1,6 +1,6 @@
 # 2.0 plan: custom UI
 
-Status: **milestones 1 and 2 tested** (playback, sign-in, Home, Explore, pages). Startup fix written (API calls moved from the engine page to Rust), waiting for testing. Decisions marked ✅ are final; ❓ are still open.
+Status: **milestones 1 and 2 tested** (playback, sign-in, Home, Explore, pages). Startup fix written (API calls moved from the engine page to Rust), waiting for testing. Search (milestone 3) written, in the header; engine window fix and sign-in diagnostics written; all waiting for testing. Open bug: Home looked signed out after Refresh (the saved reply says `logged_in` 0) though the profile's cookies are signed in. Decisions marked ✅ are final; ❓ are still open.
 
 ## Goal
 
@@ -104,7 +104,7 @@ Based on the smarthome app (newer) plus the design template
 │              │ └────────────────────────────────────┘ │ Queue         │
 │ ▌Home        │ Shelf title                       ‹ ›  │ (always       │
 │  Explore     │ [cover] [cover] [cover] [cover]        │  opposite the │
-│  Search      │                                        │  main sidebar,│
+│              │                                        │  main sidebar,│
 │  Settings    │ Shelf title …                          │  can be       │
 │  About       │                                        │  closed)      │
 │  (Debug)     │                                        │               │
@@ -169,7 +169,7 @@ reusing them.
 |---|---|---|
 | Home | Recommendation shelves | ✅ |
 | Explore | New releases, charts, moods & genres | ✅ |
-| Search | Search box in the banner, results page (songs, albums, artists, playlists) | ✅ |
+| Search | ✅ Search box in a header at the top of every page (as YouTube Music), not a sidebar page; suggestions while typing; results in the view page with filter chips and a top result | ✅ written |
 | Settings | SmartHome app layout (animated collapsible cards): Theme; General with sidebar side (left/right) and Discord Rich Presence; lyrics source + sync animation | ✅ |
 | About | Version, links, update status (template layout) | ✅ |
 | Album / playlist | Cover, title, track list, Play button | ✅ |
@@ -195,7 +195,8 @@ don't contain the Debug page at all.
   - No separate info panel: system details (versions, OS, CPU, memory, GPU,
     display, web view) are logged at startup, in the Console.
   - **Debug settings:** for example show the hidden engine window, log level,
-    reload the engine.
+    reload the engine. ✅ No Hide button: the engine's own close button
+    hides it (it's never destroyed), and Show always reopens the one window.
 - ✅ **Terminal logging (`--debug`) is debug-build only.** Release builds
   print nothing extra and have no `--debug` flag; debug builds always log to
   the terminal and the Console.
@@ -229,7 +230,8 @@ page is never visible).
    testing.* Also: Home's mood chips, more Home shelves on scroll, long
    playlists load on scroll, Explore's category pages, Back history, player
    bar artist/album links.
-3. **Search:** search box, suggestions, results page.
+3. **Search:** search box, suggestions, results page. *Written; waiting
+   for testing.*
 4. **Player extras:** *Written early, before Search:* the new player bar
    (like/dislike, volume, repeat, shuffle, ⌃) and the Now playing view with
    Up next and Related. Still to do: the Lyrics tab (next), the Comments
