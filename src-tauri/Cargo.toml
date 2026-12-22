@@ -1,6 +1,6 @@
 [package]
 name = "youtube-music-desktop"
-version = "2.0.0-beta1"
+version = "2.0.0-beta2"
 description = "Unofficial YouTube Music desktop app"
 authors = ["TheDoctorTTV"]
 edition = "2021"

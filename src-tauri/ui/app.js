@@ -2508,7 +2508,7 @@ function renderPerf(p) {
 /** The Debug page's log file switch: on, every line also goes to a file. */
 async function showLogFile() {
   $("#set-save-log").checked = !!settings.saveLog;
-  const path = await invoke("debug_log_file").catch(() => null);
+  const path = await invoke("log_file").catch(() => null);
   $("#log-path").textContent = path || "";
   $("#log-path").title = path || "";
 }
@@ -2520,7 +2520,7 @@ async function setupDebug() {
     await saveSettings({ saveLog: e.target.checked });
     showLogFile();
   });
-  $("#open-logs").addEventListener("click", () => call("debug_open_logs"));
+  $("#open-logs").addEventListener("click", () => call("open_logs"));
   await listen("perf", (e) => renderPerf(e.payload));
   appendConsole(await invoke("debug_logs"));
   await listen("log-line", (e) => appendConsole([e.payload]));

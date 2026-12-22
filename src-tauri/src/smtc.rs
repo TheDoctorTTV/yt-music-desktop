@@ -19,7 +19,7 @@ use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, M
 use tauri::{Manager, WebviewWindow};
 
 use crate::player::{self, PlayerState};
-use crate::{debug, info, warn};
+use crate::{debug, warn};
 
 /// A seek without an amount (a media key's fast-forward), in seconds.
 const SEEK_STEP: f64 = 10.0;
@@ -77,7 +77,7 @@ impl Smtc {
                 warn!("Windows media controls: couldn't listen for buttons: {e:?}");
             }
             *slot.lock().unwrap() = Some(controls);
-            info!("Windows media controls (SMTC) ready");
+            crate::note!("Windows media controls (SMTC) ready");
         });
         if let Err(e) = result {
             warn!("Windows media controls: couldn't reach the main window: {e}");

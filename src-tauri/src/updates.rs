@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter};
 #[cfg(any(target_os = "linux", windows))]
 use tauri::Manager;
 
-use crate::{info, warn};
+use crate::warn;
 
 pub const REPO: &str = "TheDoctorTTV/yt-music-desktop";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -242,9 +242,9 @@ pub async fn check(app: &AppHandle, prerelease: bool) -> Result<UpdateInfo, Stri
     let order = if newest.is_empty() { Ordering::Equal } else { compare(&newest, VERSION) };
     let channel = if prerelease { "pre-release" } else { "release" };
     if newest.is_empty() {
-        info!("Update check: no {channel}s published yet");
+        crate::note!("Update check: no {channel}s published yet");
     } else {
-        info!(
+        crate::note!(
             "Update check ({channel}s): newest {newest}, running {VERSION}{}",
             if order == Ordering::Greater { " (update available)" } else { "" }
         );
@@ -384,7 +384,7 @@ async fn install_inner(app: &AppHandle, version: &str, prerelease: bool) -> Resu
         "same" => "Reinstalling",
         _ => "Downgrading",
     };
-    info!("{what} {VERSION} -> {} ({})", rel.version, rel.asset_name);
+    crate::note!("{what} {VERSION} -> {} ({})", rel.version, rel.asset_name);
 
     // Download next to the target so the final rename stays on one filesystem.
     let part = with_suffix(&target, ".update-part");
@@ -409,7 +409,7 @@ async fn apply(app: &AppHandle, target: &Path, part: &Path, version: &str) -> Re
         let _ = std::fs::remove_file(part);
         return Err(format!("Couldn't replace {}: {e}", target.display()));
     }
-    info!("Installed {version}; restarting");
+    crate::note!("Installed {version}; restarting");
     app.restart()
 }
 
@@ -427,7 +427,7 @@ async fn apply(app: &AppHandle, target: &Path, part: &Path, version: &str) -> Re
         let _ = std::fs::remove_file(part);
         return Err(format!("Couldn't put the new version in place: {e}"));
     }
-    info!("Installed {version}; restarting");
+    crate::note!("Installed {version}; restarting");
     app.restart()
 }
 

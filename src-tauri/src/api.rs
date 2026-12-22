@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 use tauri::{Url, WebviewWindow};
 
 use crate::music::Play;
-use crate::{debug, info, player, warn};
+use crate::{debug, player, warn};
 
 const ORIGIN: &str = "https://music.youtube.com";
 const PLAY_JS: &str = include_str!("../js/play.js");
@@ -84,7 +84,7 @@ impl Api {
     pub fn invalidate(&self, why: &str) {
         if let Ok(mut config) = self.config.try_lock() {
             if config.take().is_some() {
-                info!("API config dropped ({why}); fetching again on the next request");
+                crate::note!("API config dropped ({why}); fetching again on the next request");
             }
         } else {
             // A fetch is running; it reads the cookies as they are now.
@@ -262,7 +262,7 @@ impl Api {
             context,
             fetched: Instant::now(),
         };
-        info!(
+        crate::note!(
             "API config fetched in {} ms (read {} KB of the page{}, {} cookies): client {} {}, signed in {}, visitor ID {}",
             started.elapsed().as_millis(),
             html_kb,
@@ -433,7 +433,7 @@ pub fn play(engine: &WebviewWindow, what: &Play) -> Result<(), String> {
     if !what.is_valid() {
         return Err("Nothing to play".into());
     }
-    info!("Play {:?} {:?}", what.video_id, what.playlist_id);
+    crate::note!("Play {:?} {:?}", what.video_id, what.playlist_id);
     engine
         .eval(format!("{PLAY_JS}\n__ytmdPlay({})", what.endpoint()))
         .map_err(|e| e.to_string())

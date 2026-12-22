@@ -62,32 +62,32 @@ pub fn system(app: &AppHandle) {
     if !DEBUG_BUILD {
         return;
     }
-    info!("App: {} {}, Tauri {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), tauri::VERSION);
-    info!(
+    crate::note!("App: {} {}, Tauri {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), tauri::VERSION);
+    crate::note!(
         "Web view: {}",
         tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})"))
     );
-    info!("OS: {} ({} {})", os_name(), std::env::consts::OS, std::env::consts::ARCH);
-    info!(
+    crate::note!("OS: {} ({} {})", os_name(), std::env::consts::OS, std::env::consts::ARCH);
+    crate::note!(
         "CPU: {} ({} threads)",
         cpu_name(),
         std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0)
     );
-    info!("Memory: {}", memory());
+    crate::note!("Memory: {}", memory());
     for gpu in gpus() {
-        info!("GPU: {gpu}");
+        crate::note!("GPU: {gpu}");
     }
     for line in display() {
-        info!("Display: {line}");
+        crate::note!("Display: {line}");
     }
     info!("Process: pid {}, executable {}", std::process::id(), executable());
     let path = app.path();
     let dir = |d: tauri::Result<std::path::PathBuf>| d.map(|p| p.display().to_string()).unwrap_or_else(|e| e.to_string());
     info!("Config folder: {}", dir(path.app_config_dir()));
     info!("Data folder (web view profile): {}", dir(path.app_data_dir()));
-    info!("Cache folder: {}", dir(path.app_cache_dir()));
+    crate::note!("Cache folder: {}", dir(path.app_cache_dir()));
     let env = |name: &str| std::env::var(name).unwrap_or_default();
-    info!("Locale: LANG={} LC_ALL={}", env("LANG"), env("LC_ALL"));
+    crate::note!("Locale: LANG={} LC_ALL={}", env("LANG"), env("LC_ALL"));
 }
 
 /// Writes an API reply to `<cache>/debug-replies/<name>.json`, replacing the
@@ -124,7 +124,7 @@ pub fn page_finished(engine: &WebviewWindow) {
         return;
     }
     if let Some(started) = PAGE_STARTED.lock().unwrap().take() {
-        info!("Engine page load took {} ms (load started → finished)", started.elapsed().as_millis());
+        crate::note!("Engine page load took {} ms (load started → finished)", started.elapsed().as_millis());
     }
     let _ = engine.eval_with_callback(PAGE_TIMING_JS, |json| {
         let Ok(t) = serde_json::from_str::<serde_json::Value>(&json) else {

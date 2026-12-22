@@ -80,7 +80,7 @@ impl Store {
             .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
             .unwrap_or_default()
             .cleaned();
-        crate::info!("Settings loaded from {}: {value:?}", path.display());
+        crate::note!("Settings loaded from {}: {value:?}", path.display());
         Self { path, value: Mutex::new(value) }
     }
 
@@ -99,7 +99,7 @@ impl Store {
         let temp = self.path.with_extension("json.part");
         std::fs::write(&temp, json).map_err(|e| e.to_string())?;
         std::fs::rename(&temp, &self.path).map_err(|e| e.to_string())?;
-        crate::info!("Settings saved: {settings:?}");
+        crate::note!("Settings saved: {settings:?}");
         *self.value.lock().unwrap() = settings.clone();
         Ok(settings)
     }

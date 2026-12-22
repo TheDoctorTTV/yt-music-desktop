@@ -142,7 +142,7 @@ async fn run(
         .build()
         .unwrap_or_default();
     let ctx = Arc::new(Context { conn, shared, cache, http });
-    crate::info!("MPRIS registered as {BUS_NAME}");
+    crate::note!("MPRIS registered as {BUS_NAME}");
     while let Some(state) = rx.recv().await {
         update(&ctx, state).await;
     }

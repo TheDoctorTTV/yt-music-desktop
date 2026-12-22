@@ -269,7 +269,8 @@ pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<
     let before = store.get().save_log;
     let saved = store.set(settings)?;
     hub.set_discord(saved.discord);
-    if saved.save_log != before {
+    // Only debug builds have the switch (and ever write a file).
+    if crate::log::DEBUG_BUILD && saved.save_log != before {
         crate::app::set_log_file(&app, saved.save_log);
     }
     Ok(saved)
@@ -328,15 +329,15 @@ fn debug_only() -> Result<(), String> {
     }
 }
 
-/// Where the log is being saved, if the Debug page's switch is on.
+/// Where the log is being saved, when the Debug page's switch is on.
 #[tauri::command]
-pub fn debug_log_file() -> Option<String> {
+pub fn log_file() -> Option<String> {
     log::file().map(|p| p.display().to_string())
 }
 
-/// Opens `<cache folder>/logs/` in the file manager.
+/// Opens `<cache folder>/logs/` in the file manager (the Debug page).
 #[tauri::command]
-pub fn debug_open_logs(app: AppHandle) -> Result<(), String> {
+pub fn open_logs(app: AppHandle) -> Result<(), String> {
     debug_only()?;
     use tauri::Manager;
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("logs");
@@ -353,10 +354,11 @@ pub fn debug_logs() -> Vec<String> {
 }
 
 /// A line from the UI (app.js `dlog`) for the log: page timing, errors.
-/// Ignored in release builds.
+/// Release builds keep only its warnings.
 #[tauri::command]
 pub fn debug_log(level: String, message: String) {
-    if !log::DEBUG_BUILD {
+    // Release builds keep the UI's warnings (script errors, failed commands).
+    if !log::DEBUG_BUILD && level != "WARN" {
         return;
     }
     let level = match level.as_str() {

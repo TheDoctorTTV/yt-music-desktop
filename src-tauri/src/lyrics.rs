@@ -37,7 +37,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::api::Api;
 use crate::player::PlayerState;
-use crate::{debug, info, music};
+use crate::{debug, music};
 
 /// LRCLIB and LastWave both ask apps to name themselves.
 const APP_UA: &str = concat!(
@@ -535,7 +535,7 @@ async fn lookup(http: reqwest::Client, api: Arc<Api>, track: Track) -> LyricsVie
     );
     let found: Vec<Candidate> = [a, b, c].into_iter().flatten().collect();
     let view = choose(&track, found);
-    info!(
+    crate::note!(
         "Lyrics for {}: {} in {} ms",
         track.id,
         if view.status == "found" { format!("{} ({} lines, synced {})", view.provider, view.lines.len(), view.synced) } else { "none found".into() },

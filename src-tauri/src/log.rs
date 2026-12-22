@@ -1,16 +1,25 @@
-//! Logging. Release builds only print warnings. Debug builds (built with
-//! `--features debug-page`, see Docs.md) also print `info!`/`debug!` lines,
-//! keep the last lines in memory and stream them to the Debug page's console.
-//! With the Debug page's "Save the log to a file" on, they're also written
-//! to `<cache folder>/logs/`, one file per run (the last 10 are kept).
+//! Logging, in two depths:
+//!
+//!   release builds  `note!` (essential events) and `warn!` (problems), kept
+//!                   in memory and printed live on the terminal (stderr),
+//!                   never written to a file, and redacted: tokens, cookies,
+//!                   email addresses and the home folder are taken out. For
+//!                   technical users (and AI helpers) to follow what the app
+//!                   does, e.g. by starting it from a terminal.
+//!   debug builds    everything (`debug!`, `info!` too), on the terminal and
+//!                   the Debug page's console; to the same file when "Save
+//!                   the log to a file" is on (the last 10 files are kept,
+//!                   each at most 10 MB). Only secrets (cookies, the sign-in
+//!                   header) are taken out.
 
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use regex::Regex;
 use tauri::{AppHandle, Emitter};
 
 /// True in debug builds: shows the Debug page and turns on full logging.
@@ -26,6 +35,9 @@ static FILE: Mutex<Option<(PathBuf, File)>> = Mutex::new(None);
 /// This run's file name: the time it started.
 static RUN_NAME: OnceLock<String> = OnceLock::new();
 const KEEP_FILES: usize = 10;
+/// A log file stops growing here (a runaway loop can't fill the disk).
+const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+static WRITTEN: Mutex<u64> = Mutex::new(0);
 
 /// Starts the log's clock. Called first thing in main(), so every line's
 /// time is seconds since the process started.
@@ -41,11 +53,8 @@ pub fn attach(app: AppHandle) {
 
 pub fn write(level: &str, message: String) {
     let elapsed = START.get_or_init(Instant::now).elapsed().as_secs_f64();
-    let line = format!("{elapsed:>9.3} {level:<5} {message}");
+    let line = redact(&format!("{elapsed:>9.3} {level:<5} {message}"), !DEBUG_BUILD);
     eprintln!("{line}");
-    if !DEBUG_BUILD {
-        return;
-    }
     {
         let mut lines = LINES.lock().unwrap();
         if lines.len() >= KEEP_LINES {
@@ -54,19 +63,57 @@ pub fn write(level: &str, message: String) {
         lines.push_back(line.clone());
     }
     if let Some((_, file)) = FILE.lock().unwrap().as_mut() {
-        let _ = writeln!(file, "{line}");
+        let mut written = WRITTEN.lock().unwrap();
+        if *written < MAX_FILE_BYTES {
+            *written += line.len() as u64 + 1;
+            let _ = writeln!(file, "{line}");
+            if *written >= MAX_FILE_BYTES {
+                let _ = writeln!(file, "(log file full at 10 MB; the rest of this run isn't saved)");
+            }
+        }
     }
-    if let Some(app) = APP.get() {
-        let _ = app.emit_to("main", "log-line", line);
+    if DEBUG_BUILD {
+        if let Some(app) = APP.get() {
+            let _ = app.emit_to("main", "log-line", line);
+        }
     }
+}
+
+/// Takes secrets out of a log line. Always: cookies and the sign-in header.
+/// `full` (release builds) also: long tokens (continuation, feedback and
+/// visitor tokens), email addresses, and the home folder's path.
+pub fn redact(line: &str, full: bool) -> String {
+    static SECRET: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(SAPISIDHASH|SAPISID1PHASH|SAPISID3PHASH)\s+\S+|\b((?:__Secure-|__Host-)?(?:[0-9]P)?(?:SAPISID|APISID|SSID|HSID|SID|PSID\w*|PSIDTS|PSIDCC|SIDCC|LOGIN_INFO|LSID|OSID|NID))=[^;\s]+").unwrap()
+    });
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9_\-%=+/]{40,}").unwrap());
+    static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+").unwrap());
+    static HOME: LazyLock<Option<String>> = LazyLock::new(|| {
+        std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok()).filter(|h| h.len() > 1)
+    });
+    let mut out = SECRET
+        .replace_all(line, |c: &regex::Captures| match (c.get(1), c.get(2)) {
+            (Some(kind), _) => format!("{} [redacted]", kind.as_str()),
+            (_, Some(name)) => format!("{}=[redacted]", name.as_str()),
+            _ => "[redacted]".into(),
+        })
+        .into_owned();
+    if full {
+        if let Some(home) = HOME.as_deref() {
+            out = out.replace(home, "~");
+        }
+        out = EMAIL.replace_all(&out, "[email]").into_owned();
+        out = TOKEN.replace_all(&out, "[token]").into_owned();
+    }
+    out
 }
 
 /// Saves the log to `dir` (the cache folder's `logs`), or stops (None).
 /// Starting writes the lines kept so far first, so the file has the whole
-/// run. Debug builds only.
+/// run. Debug builds only (app.rs calls it when switched on).
 pub fn save_to(dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
     let mut slot = FILE.lock().unwrap();
-    let Some(dir) = dir.filter(|_| DEBUG_BUILD) else {
+    let Some(dir) = dir else {
         *slot = None;
         return Ok(None);
     };
@@ -81,11 +128,13 @@ pub fn save_to(dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
         .append(true)
         .open(&path)
         .map_err(|e| format!("Can't write {}: {e}", path.display()))?;
-    if file.metadata().map(|m| m.len() == 0).unwrap_or(true) {
+    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
         for line in LINES.lock().unwrap().iter() {
             let _ = writeln!(file, "{line}");
         }
     }
+    *WRITTEN.lock().unwrap() = file.metadata().map(|m| m.len()).unwrap_or(size);
     *slot = Some((path.clone(), file));
     drop(slot);
     prune(dir);
@@ -143,7 +192,17 @@ macro_rules! debug {
     };
 }
 
-/// Normal events (startup, sign-in, page loads). Debug builds only.
+/// Essential events, in every build (the release log): start-up and the
+/// system, the engine's state, sign-in (never who), songs, update checks,
+/// what was chosen. Nothing secret: it's redacted anyway in release builds.
+#[macro_export]
+macro_rules! note {
+    ($($arg:tt)*) => {
+        $crate::log::write("INFO", format!($($arg)*))
+    };
+}
+
+/// More detailed events (timings, choices). Debug builds only.
 #[macro_export]
 macro_rules! info {
     ($($arg:tt)*) => {
@@ -165,6 +224,18 @@ macro_rules! warn {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn secrets_are_taken_out() {
+        let line = "Cookie: SAPISID=abc123; __Secure-3PSID=xyz; PREF=f6=1 auth SAPISIDHASH 1700_deadbeef";
+        let debug = redact(line, false);
+        assert!(!debug.contains("abc123") && !debug.contains("xyz") && !debug.contains("deadbeef"));
+        assert!(debug.contains("PREF=f6=1"));
+        let release = redact("continuation 4qmFsgKlAhIMRkVtdXNpY19ob21lGpQCQ0FONnlnRkhUVE40 for me@example.com", true);
+        assert!(release.contains("[token]") && release.contains("[email]") && !release.contains("example.com"));
+        // Debug builds keep tokens (they help following a request).
+        assert!(redact("continuation 4qmFsgKlAhIMRkVtdXNpY19ob21lGpQCQ0FONnlnRkhUVE40", false).contains("4qmF"));
+    }
 
     #[test]
     fn file_names_carry_the_date() {

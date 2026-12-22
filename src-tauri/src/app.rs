@@ -76,8 +76,8 @@ pub fn run() {
             commands::debug_logs,
             commands::debug_log,
             commands::debug_engine,
-            commands::debug_log_file,
-            commands::debug_open_logs,
+            commands::log_file,
+            commands::open_logs,
         ])
         // The hidden engine would keep the app running: closing the main
         // window quits. The engine is never destroyed: playback and the
@@ -129,7 +129,7 @@ fn is_app_url(url: &Url) -> bool {
 pub fn set_log_file(app: &AppHandle, on: bool) {
     let dir = app.path().app_cache_dir().ok().map(|d| d.join("logs"));
     match crate::log::save_to(if on { dir.as_deref() } else { None }) {
-        Ok(Some(path)) => info!("Log saved to {}", path.display()),
+        Ok(Some(path)) => crate::note!("Log file: {}", path.display()),
         Ok(None) => {}
         Err(e) => warn!("Couldn't save the log: {e}"),
     }
@@ -137,7 +137,7 @@ pub fn set_log_file(app: &AppHandle, on: bool) {
 
 fn setup(app: &AppHandle) -> tauri::Result<()> {
     crate::log::attach(app.clone());
-    info!(
+    crate::note!(
         "YouTube Music Desktop {} starting ({} build, {})",
         env!("CARGO_PKG_VERSION"),
         if crate::log::DEBUG_BUILD { "debug" } else { "release" },
@@ -153,7 +153,8 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let (width, height) = crate::window_size::load(&config_dir);
     let store = settings::Store::load(config_dir);
     // Debug builds: the log file, if the Debug page's switch is on. Lines
-    // from before this point are written first.
+    // from before this point are written first. Release builds never write
+    // one: their log stays in memory (and on the terminal).
     if crate::log::DEBUG_BUILD && store.get().save_log {
         set_log_file(app, true);
     }
@@ -209,12 +210,12 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
             let Some(hub) = window.try_state::<Arc<Hub>>() else { return };
             match payload.event() {
                 PageLoadEvent::Started => {
-                    info!("Engine page load started: {}", payload.url());
+                    crate::note!("Engine page load started: {}", payload.url());
                     crate::diag::page_started();
                     hub.reset();
                 }
                 PageLoadEvent::Finished => {
-                    info!("Engine loaded {}{}", payload.url().host_str().unwrap_or("(local)"), payload.url().path());
+                    crate::note!("Engine loaded {}{}", payload.url().host_str().unwrap_or("(local)"), payload.url().path());
                     crate::diag::page_finished(&window);
                     hub.set_status("ready", "page load finished");
                 }
@@ -237,7 +238,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         });
         match result {
-            Ok(()) => info!("Engine: hardware acceleration off (hidden, audio only)"),
+            Ok(()) => crate::note!("Engine: hardware acceleration off (hidden, audio only)"),
             Err(e) => warn!("Engine: couldn't turn hardware acceleration off: {e}"),
         }
     }
@@ -574,7 +575,7 @@ impl Hub {
         } else if now.duration_since(since) >= Resume::GRACE {
             r.waiting = None;
             if state.position < 1.0 && state.available {
-                info!("Autoplay: {} stayed paused after the song before it; pressing play", state.id);
+                crate::note!("Autoplay: {} stayed paused after the song before it; pressing play", state.id);
                 player::command(&self.engine, player::PLAY_JS);
             }
         }
@@ -582,7 +583,7 @@ impl Hub {
 
     /// The player bar's ✕: hide the current song until another plays.
     pub fn dismiss(&self) {
-        info!("Player closed: hiding the current song until another plays");
+        crate::note!("Player closed: hiding the current song until another plays");
         *self.dismissed.lock().unwrap() = Some(Dismissed { id: None, at: Instant::now() });
     }
 
@@ -615,7 +616,7 @@ impl Hub {
             s.status = status.into();
             s.clone()
         };
-        info!("Engine status: {status} ({reason})");
+        crate::note!("Engine status: {status} ({reason})");
         let _ = self.main.app_handle().emit_to("main", "engine-status", current);
     }
 
@@ -692,9 +693,7 @@ impl Hub {
         }
         state.signed_in = self.status.lock().unwrap().signed_in == Some(true);
         state.account = self.account(state.signed_in);
-        if crate::log::DEBUG_BUILD {
-            self.trace(&state);
-        }
+        self.trace(&state);
         let _ = self.main.app_handle().emit_to("main", "player-state", &state);
         #[cfg(target_os = "linux")]
         self.mpris.update(state.clone());
@@ -704,7 +703,8 @@ impl Hub {
         self.discord.update(state);
     }
 
-    /// Debug builds: log the engine's URL, track and play state when they change.
+    /// Logs the track and play state when they change (every build: the
+    /// release log has them), and the engine's URL (debug builds).
     fn trace(&self, state: &PlayerState) {
         let url = self.engine.url().map(|u| u.to_string()).unwrap_or_default();
         let mut seen = self.seen.lock().unwrap();
@@ -715,7 +715,7 @@ impl Hub {
         // Logged once the title is there too (it arrives a poll later).
         if seen.track != state.id && (state.id.is_empty() || !state.title.is_empty()) {
             if !state.id.is_empty() {
-                info!(
+                crate::note!(
                     "Track: {} \"{}\" by {} ({}), album \"{}\"",
                     state.id, state.title, state.artist, clock(state.duration), state.album
                 );
@@ -723,7 +723,7 @@ impl Hub {
             seen.track = state.id.clone();
         }
         if seen.status != state.status {
-            debug!("Player: {} at {}, volume {:.0}%", state.status, clock(state.position), state.volume * 100.0);
+            crate::note!("Player: {} at {}, volume {:.0}%", state.status, clock(state.position), state.volume * 100.0);
             seen.status = state.status.clone();
         }
     }
@@ -740,7 +740,7 @@ impl Hub {
             let previous = s.signed_in.replace(signed_in);
             (previous, s.clone())
         };
-        info!("Signed in: {signed_in} (from {source})");
+        crate::note!("Signed in: {signed_in} (from {source})");
         if previous.is_some() {
             self.api.invalidate("sign-in changed");
             *self.account.lock().unwrap() = AccountLookup::None;
@@ -779,6 +779,10 @@ impl Hub {
             *lookup = match result {
                 Ok(mut account) => {
                     info!("Account loaded: {} {}", account.name, account.handle);
+                    // The release log says it worked, never who it is.
+                    if !crate::log::DEBUG_BUILD {
+                        crate::note!("Account loaded");
+                    }
                     if player::allowed_image_url(&account.photo).is_none() {
                         account.photo.clear();
                     }

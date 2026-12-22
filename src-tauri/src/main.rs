@@ -22,6 +22,10 @@ mod updates;
 mod window_size;
 
 fn main() {
+    // Windows GUI builds (release, and --debug builds, which are release
+    // builds too): the log goes to the terminal the app was started from.
+    #[cfg(all(windows, not(debug_assertions)))]
+    desktop::attach_parent_console();
     log::init();
     // Must run first: GTK reads GDK_BACKEND when it starts, and WebKit's
     // helper processes inherit the WEBKIT_* variables.

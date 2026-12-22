@@ -9,7 +9,7 @@
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{desktop, info, player};
+use crate::{desktop, player};
 
 /// The sign-in link YouTube Music itself uses, ending on music.youtube.com.
 const SIGN_IN_URL: &str = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true\
@@ -25,7 +25,7 @@ pub fn open_sign_in(app: &AppHandle) -> tauri::Result<()> {
         window.set_focus()?;
         return Ok(());
     }
-    info!("Opening the Google sign-in window");
+    crate::note!("Opening the Google sign-in window");
     let done = app.clone();
     let popups = app.clone();
     WebviewWindowBuilder::new(app, "signin", WebviewUrl::External(Url::parse(SIGN_IN_URL).expect("valid URL")))
@@ -55,7 +55,7 @@ pub fn open_sign_in(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn finish_sign_in(app: &AppHandle) {
-    info!("Sign-in finished; reloading the engine");
+    crate::note!("Sign-in finished; reloading the engine");
     if let Some(window) = app.get_webview_window("signin") {
         let _ = window.close();
     }
@@ -65,7 +65,7 @@ fn finish_sign_in(app: &AppHandle) {
 }
 
 pub fn sign_out(app: &AppHandle) -> tauri::Result<()> {
-    info!("Signing out");
+    crate::note!("Signing out");
     if let Some(engine) = app.get_webview_window("engine") {
         engine.navigate(Url::parse(SIGN_OUT_URL).expect("valid URL"))?;
     }

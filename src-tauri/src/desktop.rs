@@ -40,6 +40,58 @@ pub fn linux_display_setup() {
 pub const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,MediaSessionService \
      --autoplay-policy=no-user-gesture-required";
 
+/// Windows: show the log in the terminal the app was started from.
+///
+/// The release exe is a GUI program (no console of its own, so a double
+/// click opens no black window), and Windows doesn't connect a GUI
+/// program's output to the Command Prompt or PowerShell that started it.
+/// This attaches to that terminal, so `eprintln!` (the log) appears there.
+/// Started by a double click there's no terminal to attach to and nothing
+/// changes; with the output redirected (`2> log.txt`, a pipe) it's left as
+/// it is.
+#[cfg(windows)]
+#[cfg_attr(debug_assertions, allow(dead_code))] // only called by GUI builds
+pub fn attach_parent_console() {
+    use std::ffi::c_void;
+    type Handle = *mut c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> Handle;
+        fn SetStdHandle(which: u32, handle: Handle) -> i32;
+        fn AttachConsole(process: u32) -> i32;
+        fn CreateFileW(name: *const u16, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
+    }
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const GENERIC_READ_WRITE: u32 = 0x8000_0000 | 0x4000_0000;
+    const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+    const OPEN_EXISTING: u32 = 3;
+    let invalid = -1isize as Handle;
+    let usable = |handle: Handle| !handle.is_null() && handle != invalid;
+    // SAFETY: plain Win32 calls with valid arguments; handles are only
+    // checked and passed on, never dereferenced.
+    unsafe {
+        // Already going somewhere (redirected to a file or a pipe): leave it.
+        if usable(GetStdHandle(STD_ERROR_HANDLE)) {
+            return;
+        }
+        // Not started from a terminal (a double click, the Start menu).
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return;
+        }
+        // The terminal's output, for both streams, if attaching didn't set them.
+        if !usable(GetStdHandle(STD_ERROR_HANDLE)) {
+            let name: Vec<u16> = "CONOUT$\0".encode_utf16().collect();
+            let out = CreateFileW(name.as_ptr(), GENERIC_READ_WRITE, FILE_SHARE_READ_WRITE, std::ptr::null_mut(), OPEN_EXISTING, 0, std::ptr::null_mut());
+            if usable(out) {
+                SetStdHandle(STD_ERROR_HANDLE, out);
+                SetStdHandle(STD_OUTPUT_HANDLE, out);
+            }
+        }
+    }
+}
+
 /// Bring the main window to the front.
 pub fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {

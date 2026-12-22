@@ -340,6 +340,32 @@ gets a click and would otherwise refuse to start a song.
 also goes to `/tmp/ytmd-local.log`. Close any installed copy first; only one
 copy runs at a time.
 
+### The log (every build)
+
+Release builds keep a log too, for technical users and AI helpers to follow
+what the app does. It stays in memory (the last 2000 lines) and is printed
+live on the terminal (stderr), so it's seen by starting the app from one;
+it's never written to a file and isn't shown anywhere in the interface.
+On Windows the exe is a GUI program, which Windows doesn't connect to the
+terminal that started it, so at start-up it attaches to that terminal
+(`desktop::attach_parent_console`): started from Command Prompt or
+PowerShell, the log appears there (press Enter after the app closes to get
+the prompt back); started with a double click, nothing changes; with the
+output redirected (`2> log.txt`) it goes to the file. Debug builds can also
+save to a file (the Debug page).
+
+It has only the essential lines (`note!` and `warn!` in `log.rs`): the app
+and system (version, OS, web view, GPU, display), the engine's state and page
+loads, signed in or out (never who), each song and play/pause, lyrics
+sources, update checks, settings changes, and every problem, including the
+UI's own warnings. Debug builds add everything else (`info!`, `debug!`).
+
+**Redaction** (`log::redact`, on every line before it's printed or saved):
+cookies and the sign-in header (`SAPISIDHASH`) in every build; in release
+builds also long tokens (continuation, feedback, visitor IDs) as `[token]`,
+email addresses as `[email]`, and the home folder's path as `~`. The account
+name is only logged in debug builds.
+
 ### Debug builds
 
 ```sh
@@ -390,8 +416,9 @@ What the log records:
 | Performance (`perf.rs`) | Every 30 s: CPU, memory, video memory, disk read/write and threads, in total and per process (app, WebKitWebProcess, WebKitNetworkProcess); GPU busy and memory; free system memory |
 | Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups: each source's result, score and the choice (not lyric text) |
 
-Release builds have neither: they only print warnings, and the Debug page
-isn't in them at all. CI builds release files only.
+Release builds have neither the Debug page nor the detailed log: they keep
+only the essential, redacted log (see "The log" above). CI builds release
+files only.
 
 Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 

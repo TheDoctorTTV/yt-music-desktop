@@ -34,11 +34,11 @@ pub fn load(dir: &Path) -> (f64, f64) {
     let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok());
     match saved.and_then(|s| sane(s.width, s.height)) {
         Some(size) => {
-            info!("Window size from {}: {}×{} (logical)", path.display(), size.0, size.1);
+            crate::note!("Window size from {}: {}×{} (logical)", path.display(), size.0, size.1);
             size
         }
         None => {
-            info!("Window size: default {}×{}", DEFAULT.0, DEFAULT.1);
+            crate::note!("Window size: default {}×{}", DEFAULT.0, DEFAULT.1);
             DEFAULT
         }
     }
