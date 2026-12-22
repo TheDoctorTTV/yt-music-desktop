@@ -7,6 +7,10 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Fixed
+- Windows: signing in showed a blank window and made the app stop
+  responding (play/pause, links, starting songs). (#6)
+
 ## [2.0.0-beta1] - 2026-12-21
 
 First pre-release of 2.0: a new interface of the app's own, with YouTube

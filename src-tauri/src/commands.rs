@@ -275,13 +275,17 @@ pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<
     Ok(saved)
 }
 
+/// Opens Google's sign-in window. Async on purpose: a synchronous command
+/// runs on the main thread, and creating a window there deadlocks WebView2
+/// on Windows (the sign-in window stayed blank and the whole app stopped
+/// responding: issue #6). An async command runs off it.
 #[tauri::command]
-pub fn sign_in(app: AppHandle) -> Result<(), String> {
+pub async fn sign_in(app: AppHandle) -> Result<(), String> {
     account::open_sign_in(&app).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn sign_out(app: AppHandle) -> Result<(), String> {
+pub async fn sign_out(app: AppHandle) -> Result<(), String> {
     account::sign_out(&app).map_err(|e| e.to_string())
 }
 

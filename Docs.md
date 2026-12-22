@@ -24,7 +24,11 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   UI may (`capabilities/default.json`). The engine is only read and driven:
   the app runs scripts in it, and player controls are small scripts too.
 - **Sign-in** opens Google's own page in the `signin` window with
-  YouTube Music's sign-in link. When it redirects to `music.youtube.com`, the
+  YouTube Music's sign-in link. The `sign_in` command is async: a
+  synchronous Tauri command runs on the main thread, and creating a window
+  there deadlocks WebView2 on Windows (the window stayed blank and the app
+  stopped responding, issue #6). Any command that opens a window must be
+  async. When it redirects to `music.youtube.com`, the
   window closes and the engine reloads. All windows share one profile, so
   the engine gets the cookies. YouTube Music's interface is never shown.
 - **API calls are made by Rust** (`api.rs`), not by the engine page:
