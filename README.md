@@ -6,27 +6,32 @@ Presence.
 
 ## Install
 
-Get the file for your system from the
-[Releases](https://github.com/TheDoctorTTV/yt-music-desktop/releases) page:
+### Linux: install and update with your package manager
 
-| System | File | Install |
-|---|---|---|
-| Ubuntu 24.04+, Debian 13+ | `.deb` | `sudo apt install ./yt-music-desktop-*.deb` |
-| Fedora | `.rpm` | `sudo dnf install ./yt-music-desktop-*.rpm` |
-| Arch | `.pkg.tar.zst` | use the repository below |
-| Windows 10, 11 | `.exe` | none, just run it |
-
-### Arch: install and update with pacman
-
-Add the repository once, then the app updates with the rest of your system:
+For Arch, Ubuntu 24.04+, Debian 13+, Fedora and distros based on them. Add the
+repository once, then the app updates with the rest of your system:
 
 ```sh
 curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash
-sudo pacman -Syu yt-music-desktop
 ```
 
-For pre-releases, end the first line with `sudo bash -s beta` instead. What
-the script does, and how to undo it: [Docs.md](Docs.md#pacman-repository).
+Then install the app:
+
+| System | Command |
+|---|---|
+| Arch | `sudo pacman -Syu yt-music-desktop` |
+| Ubuntu, Debian | `sudo apt update && sudo apt install yt-music-desktop` |
+| Fedora | `sudo dnf install --refresh yt-music-desktop` |
+
+For pre-releases, end the first line with `sudo bash -s beta` instead. Until
+2.0.0 is out, Ubuntu, Debian and Fedora only have pre-releases. What the
+script does, and how to undo it: [Docs.md](Docs.md#package-repositories).
+
+### Windows
+
+Download the `.exe` from the
+[Releases](https://github.com/TheDoctorTTV/yt-music-desktop/releases) page and
+run it. The Linux packages are there too.
 
 ## Build it yourself
 

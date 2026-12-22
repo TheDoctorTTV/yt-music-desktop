@@ -6,15 +6,16 @@
 #                              artifacts, no release is made (a test build).
 #
 #   checks ─┬─► arch     (archlinux container)                 ─┐
-#           ├─► deb-rpm  (ubuntu:24.04 container) ─► test-pkgs  ├─► publish ─► pacman-repo (tags only)
+#           ├─► deb-rpm  (ubuntu:24.04 container) ─► test-pkgs  ├─► publish ─► repos (tags only)
 #           └─► windows  (debian:13 container)                  ─┘
 #
 # Pre-release or latest comes from `prerelease` under [package.metadata] in
 # src-tauri/Cargo.toml. Details: Docs.md, "Releases".
 #
 # Caches (Rust builds, cargo-xwin's Microsoft download) are restored on every
-# run but only saved on main: a tag run's cache can't be read by the next tag
-# (GitHub scopes caches to their ref, plus the default branch).
+# run. Tag runs never save them: a tag's cache can't be read by the next tag
+# (GitHub scopes caches to their ref, plus the default branch). The Rust ones
+# are only saved on main, Microsoft's on any branch, for that branch's runs.
 name: Release
 
 on:
@@ -288,7 +289,7 @@ jobs:
             "dist/YouTube-Music-Desktop-$VERSION.exe"
 
       - uses: actions/cache/save@v4
-        if: github.ref == 'refs/heads/main' && steps.xwin-cache.outputs.cache-hit != 'true'
+        if: github.ref_type == 'branch' && steps.xwin-cache.outputs.cache-hit != 'true'
         with:
           path: .xwin-cache
           key: xwin-debian13-v1
@@ -325,11 +326,11 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md "$flag"
 
-  # ----------------------------------------------------------- pacman-repo
-  # Tags only. Puts the new Arch package in the pacman repository on GitHub
-  # Pages. If this fails the release itself is still out: fix it and re-run
-  # this job.
-  pacman-repo:
+  # ----------------------------------------------------------------- repos
+  # Tags only. Puts the new packages in the pacman, apt and dnf repositories
+  # on GitHub Pages. If this fails the release itself is still out: fix it and
+  # re-run this job.
+  repos:
     needs: publish
     permissions:
       contents: read

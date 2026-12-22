@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Adds YouTube Music Desktop's repository, so your package manager installs
+# and updates the app. For Arch, Debian, Ubuntu, Fedora and distros based on them.
+#
+#   sudo bash add-repo.sh          normal releases
+#   sudo bash add-repo.sh beta     pre-releases too
+#   sudo bash add-repo.sh remove   take the repository out again
+#
+# It trusts the key the packages are signed with (for apt, only for this
+# repository) and writes:
+#
+#   pacman   /etc/pacman.d/ytmdesktop.conf, and an Include line for it in /etc/pacman.conf
+#   apt      /etc/apt/sources.list.d/ytmdesktop.sources, /etc/apt/keyrings/ytmdesktop.asc
+#   dnf      /etc/yum.repos.d/ytmdesktop.repo, /etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop
+#
+# Run it again to switch between normal releases and pre-releases.
+set -euo pipefail
+
+url='@URL@'
+fingerprint='@FINGERPRINT@'
+
+# download_key <file>
+download_key() {
+  if command -v curl >/dev/null; then
+    curl --fail --silent --show-error --location -o "$1" "$url/key.asc"
+  else
+    wget -q -O "$1" "$url/key.asc"
+  fi
+  chmod 644 "$1"
+}
+
+# Each takes stable, beta or remove.
+
+setup_pacman() {
+  local conf=/etc/pacman.d/ytmdesktop.conf name=ytmdesktop key
+  local include="Include = $conf"
+  if [[ "$1" == remove ]]; then
+    sed -i "\|^$include\$|d" /etc/pacman.conf
+    rm -f "$conf"
+    pacman-key --delete "$fingerprint" || true
+    return
+  fi
+  [[ "$1" == beta ]] && name=ytmdesktop-beta
+
+  key=$(mktemp)
+  download_key "$key"
+  pacman-key --add "$key"
+  rm -f "$key"
+  pacman-key --lsign-key "$fingerprint"
+
+  # $arch is for pacman to fill in.
+  printf '[%s]\nSigLevel = Required\nServer = %s/%s/$arch\n' "$name" "$url" "$name" > "$conf"
+  chmod 644 "$conf"
+  grep -qxF "$include" /etc/pacman.conf || printf '\n%s\n' "$include" >> /etc/pacman.conf
+  next="sudo pacman -Syu yt-music-desktop"
+}
+
+setup_apt() {
+  local sources=/etc/apt/sources.list.d/ytmdesktop.sources key=/etc/apt/keyrings/ytmdesktop.asc
+  if [[ "$1" == remove ]]; then
+    rm -f "$sources" "$key"
+    return
+  fi
+  mkdir -p -m 755 /etc/apt/keyrings
+  download_key "$key"
+  cat > "$sources" <<EOF
+Types: deb
+URIs: $url/deb
+Suites: $1
+Components: main
+Architectures: amd64
+Signed-By: $key
+EOF
+  chmod 644 "$sources"
+  next="sudo apt update && sudo apt install yt-music-desktop"
+}
+
+setup_dnf() {
+  local conf=/etc/yum.repos.d/ytmdesktop.repo key=/etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop
+  if [[ "$1" == remove ]]; then
+    rm -f "$conf" "$key"
+    rpmkeys --delete "$fingerprint" 2>/dev/null || true
+    return
+  fi
+  download_key "$key"
+  rpmkeys --import "$key"
+  cat > "$conf" <<EOF
+[ytmdesktop]
+name=YouTube Music Desktop ($1)
+baseurl=$url/rpm/$1
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file://$key
+EOF
+  chmod 644 "$conf"
+  # dnf asks about the key once more, for the package list. Answered here, so
+  # automatic updates don't stop at that question.
+  dnf -y --disablerepo='*' --enablerepo=ytmdesktop makecache >/dev/null 2>&1 || true
+  next="sudo dnf install --refresh yt-music-desktop"
+}
+
+# In a function, so a download that is cut short runs nothing.
+main() {
+  local channel ids manager next=''
+
+  case "${1:-}" in
+    '')          channel=stable ;;
+    beta|remove) channel=$1 ;;
+    *) echo "Unknown option: $1 (use nothing, beta or remove)" >&2; exit 1 ;;
+  esac
+  (( EUID == 0 )) || { echo "Run this with sudo." >&2; exit 1; }
+
+  # ID_LIKE covers distros based on these, such as CachyOS, Mint and Nobara.
+  ids=$(. /etc/os-release; echo " ${ID:-} ${ID_LIKE:-} ")
+  case "$ids" in
+    *' arch '*)                manager=pacman ;;
+    *' debian '*|*' ubuntu '*) manager=apt ;;
+    *' fedora '*)              manager=dnf ;;
+    *) echo "This is only for systems based on Arch, Debian, Ubuntu or Fedora." >&2; exit 1 ;;
+  esac
+  [[ "$(uname -m)" == x86_64 ]] || { echo "The app is only built for x86_64 computers." >&2; exit 1; }
+
+  "setup_$manager" "$channel"
+
+  echo
+  if [[ "$channel" == remove ]]; then
+    echo "Repository removed. The app itself is still installed."
+  else
+    echo "Added the $manager repository ($channel). Now install or update the app with:"
+    echo "  $next"
+  fi
+}
+
+main "$@"

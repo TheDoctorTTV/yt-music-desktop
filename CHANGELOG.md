@@ -10,6 +10,8 @@ new empty `[Unreleased]` above it.
 ### Added
 - A `.deb` for Ubuntu 24.04+ and Debian 13+, and an `.rpm` for Fedora. They
   use the system's libraries, so they're about 4 MB.
+- apt and dnf repositories, next to the pacman one, so the app updates with
+  the rest of the system there too. How to add them is in the README.
 - A license: GPL-3.0.
 
 ### Changed

@@ -649,13 +649,15 @@ publishes them:
 
 ```
 checks ─┬─► arch     (archlinux container, makepkg)          ─┐
-        ├─► deb-rpm  (ubuntu:24.04, nfpm) ─► test-pkgs       ├─► publish ─► pacman-repo (tags only)
+        ├─► deb-rpm  (ubuntu:24.04, nfpm) ─► test-pkgs       ├─► publish ─► repos (tags only)
         └─► windows  (debian:13 container, cargo-xwin)       ─┘
 ```
 
 A tag push publishes the release; **Run workflow** stops after the builds and
-leaves the files as the run's artifacts. Rust and cargo-xwin caches are saved
-only on `main`, so run the workflow on `main` now and then to keep them warm.
+leaves the files as the run's artifacts. Rust caches are saved
+only on `main`; Microsoft's files (cargo-xwin, a slow download) on any branch,
+for that branch's own runs. Tags can only read `main`'s caches, so run the
+workflow on `main` now and then to keep them warm.
 
 **To release:**
 
@@ -671,45 +673,70 @@ The `checks` job fails in seconds if the tag isn't `v` + the Cargo.toml
 version, `prerelease` isn't a boolean, or CHANGELOG.md has no notes for that
 version.
 
-### Pacman repository
+### Package repositories
 
-The Arch package can't update itself, so each release also goes into a signed
-pacman repository on GitHub Pages:
+The Linux packages can't update themselves, so each release also goes into
+signed pacman, apt and dnf repositories on GitHub Pages:
 
 ```
-GitHub releases ─► build-repo.sh ─► signed packages + database ─► GitHub Pages ─► pacman -Syu
+                                      ┌─► pacman ─► pacman -Syu
+GitHub releases ─► build-repo.sh ─────┼─► apt    ─► apt upgrade
+                   (signs everything) └─► dnf    ─► dnf upgrade
 ```
 
-`.github/workflows/pages.yml` runs `packaging/pacman-repo/build-repo.sh`,
-after `publish` on a tag push or with its own **Run workflow** button (only
-shown once the file is on the default branch). It rebuilds the whole site
-from the releases each time, with only the newest package in each repository:
+`.github/workflows/pages.yml` runs `packaging/repos/build-repo.sh`, after
+`publish` on a tag push or with its own **Run workflow** button (only shown
+once the file is on the default branch). It rebuilds the whole site from the
+releases each time, because a Pages deploy replaces the whole site. Each
+repository has only the newest package:
 
-| Repository | Contains |
+| | Normal releases | Pre-releases too |
+|---|---|---|
+| pacman | `ytmdesktop/x86_64/` | `ytmdesktop-beta/x86_64/` |
+| apt | `deb/`, suite `stable` | `deb/`, suite `beta` |
+| dnf | `rpm/stable/` | `rpm/beta/` |
+
+The beta ones hold the newest release of either kind, so beta users also get
+the final version. The normal apt and dnf ones are empty until 2.0.0, the
+first normal release with a `.deb` and `.rpm`: an empty repository works and
+fills later, a missing one is an error on every update.
+
+**What is signed**, all with one key:
+
+| | Signed | Which vouches for |
+|---|---|---|
+| pacman | package and database | |
+| apt | `InRelease` | the package list, which has the `.deb`'s checksum |
+| dnf | package and `repomd.xml` | the package list |
+
+Arch packages with a `_` in their version (2.0.0 beta 1 and 2) are left out:
+they would never update to 2.0.0.
+
+**For users:** `add-repo.sh` (made from `add-repo.sh.in`) looks at
+`/etc/os-release`, trusts the signing key and adds the repository:
+
+| | Writes |
 |---|---|
-| `[ytmdesktop]` | newest normal release |
-| `[ytmdesktop-beta]` | newest release of either kind, so beta users also get the final version |
+| pacman | `/etc/pacman.d/ytmdesktop.conf`, and an `Include` line for it in `/etc/pacman.conf` |
+| apt | `/etc/apt/sources.list.d/ytmdesktop.sources`, `/etc/apt/keyrings/ytmdesktop.asc` |
+| dnf | `/etc/yum.repos.d/ytmdesktop.repo`, `/etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop` |
 
-Packages with a `_` in their version (2.0.0 beta 1 and 2) are left out: they
-would never update to 2.0.0.
-
-**For users:** `add-repo.sh` (made from `add-repo.sh.in`) trusts the signing
-key, writes `/etc/pacman.d/ytmdesktop.conf` and adds an `Include` line for it
-to `/etc/pacman.conf`. Packages and database must both be signed. Run it
-again with or without `beta` to switch, or with `remove` to undo it:
+Run it again with or without `beta` to switch, or with `remove` to undo it:
 
 ```sh
 curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s remove
 ```
 
-`sudo pacman -Syu yt-music-desktop` names the package on purpose: pacman then
-installs the repository's version even over a `_beta` one it thinks is newer.
+On Arch, `sudo pacman -Syu yt-music-desktop` names the package on purpose:
+pacman then installs the repository's version even over a `_beta` one it
+thinks is newer.
 
 **One-time setup:**
 
 1. Make a signing key without a passphrase (CI can't type one), and back it up
    somewhere safe. If it's lost, every user has to run `add-repo.sh` again.
-2. Save the private key as the repository secret `PACMAN_SIGNING_KEY`.
+2. Save the private key as the repository secret `PACMAN_SIGNING_KEY` (named
+   when there was only pacman; it signs all three).
 3. Settings → Pages → Source: **GitHub Actions**.
 4. Settings → Environments → `github-pages` → Deployment branches and tags:
    add the tag rule `v*`. By default only the default branch may deploy.
