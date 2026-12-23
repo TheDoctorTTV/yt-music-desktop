@@ -139,6 +139,10 @@
                 <label class="check"><input type="checkbox" id="set-discord"><span></span>Discord Rich Presence</label>
                 <label class="check"><input type="checkbox" id="set-prerelease"><span></span>Pre-release updates</label>
               </div>
+              <p class="hint">Pre-releases can't be downgraded in the app. To leave them, turn this off and wait for
+                the next normal release, or install an older version yourself from GitHub.</p>
+              <!-- Linux: why the switch is off, or what happens after switching (renderChannel). -->
+              <p class="hint" id="channel-note" hidden></p>
             </div>
           </details>
 
@@ -178,9 +182,9 @@
             </div>
             <p class="upd-note" id="upd-note" hidden></p>
           </div>
-          <!-- One button for updates: "Check for updates", "Update" or
-               "Downgrade" (renderUpdateButton). The channel is picked in
-               Settings → General → Pre-release updates. -->
+          <!-- One button for updates: "Check for updates" or "Update"
+               (renderUpdateButton). The channel is picked in Settings →
+               General → Pre-release updates. -->
           <div class="row-buttons center">
             <button class="btn outline" id="btn-releases">Release notes</button>
             <button class="btn secondary" id="btn-updates">Check for updates</button>
@@ -301,8 +305,8 @@
 
   <!-- ------------------------------------------------ update dialog
        At startup or a daily check, when a newer version can be installed
-       here (promptUpdate). Also the confirmation for About's Update and
-       Downgrade buttons. Skip remembers the version (startup only). -->
+       here (promptUpdate). Also the confirmation for About's Update
+       button. Skip remembers the version (startup only). -->
   <div class="modal" id="update-modal" hidden>
     <div class="modal-card notes-card" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">
       <h3 id="upd-modal-title">Update available</h3>

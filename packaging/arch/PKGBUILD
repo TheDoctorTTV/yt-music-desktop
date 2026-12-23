@@ -7,7 +7,7 @@ pkgdesc='Unofficial YouTube Music desktop app with media controls, synced lyrics
 arch=('x86_64')
 url='https://github.com/TheDoctorTTV/yt-music-desktop'
 license=('GPL-3.0-only')
-depends=('webkit2gtk-4.1' 'gtk3' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav')
+depends=('webkit2gtk-4.1' 'gtk3' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav' 'polkit')
 makedepends=('cargo')
 conflicts=('youtube-music-desktop')
 replaces=('youtube-music-desktop=0.4.0-1' 'youtube-music-desktop=1.0.0-1')
@@ -30,6 +30,10 @@ package() {
   install -Dm755 "$(_target)/release/youtube-music-desktop" "$pkgdir/usr/bin/youtube-music-desktop"
   install -Dm644 packaging/net.thedoctorttv.ytmusicdesktop.desktop \
     "$pkgdir/usr/share/applications/net.thedoctorttv.ytmusicdesktop.desktop"
+  # Switches the update repository (Settings → General), and its password prompt.
+  install -Dm755 packaging/linux/set-channel "$pkgdir/usr/lib/yt-music-desktop/set-channel"
+  install -Dm644 packaging/linux/net.thedoctorttv.ytmusicdesktop.policy \
+    "$pkgdir/usr/share/polkit-1/actions/net.thedoctorttv.ytmusicdesktop.policy"
   install -Dm644 icons/youtubemusic.png \
     "$pkgdir/usr/share/icons/hicolor/512x512/apps/net.thedoctorttv.ytmusicdesktop.png"
 }

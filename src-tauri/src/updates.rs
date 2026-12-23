@@ -1,9 +1,10 @@
 //! App updates from GitHub releases, as in the SmartHome app.
 //!
-//! Two channels: "release" lists only normal releases, "prerelease" only
-//! pre-releases (Settings → General). About checks at startup and every 24
-//! hours, and has one button: Check for updates, Update or Downgrade. The
-//! release notes on About come from the same list.
+//! Two channels (Settings → General): "release" lists only normal releases,
+//! "prerelease" lists both kinds, as the Linux repositories do. The highest
+//! version wins, so both channels get every new normal release. About checks
+//! at startup and every 24 hours, and has one button: Check for updates or
+//! Update. The release notes on About come from the same list.
 //!
 //! Installing is for Windows only: it downloads the exe from the release,
 //! renames the running one to `<exe>.old`, puts the new one in its place, then
@@ -11,7 +12,8 @@
 //! system's package manager updates the app; About only says there's a new
 //! version.
 //!
-//! Nothing installs on its own: the user always presses Update.
+//! Nothing installs on its own: the user always presses Update. It never
+//! downgrades: for an older version, download it from GitHub.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -199,12 +201,14 @@ async fn fetch_channel(prerelease: bool) -> Result<Vec<Release>, String> {
     Ok(channel(&all, prerelease))
 }
 
-/// One channel of GitHub's release list, newest first.
+/// One channel of GitHub's release list, highest version first. The
+/// pre-release channel has the normal releases too, like the pre-release
+/// repository (build-repo.sh).
 fn channel(all: &[Value], prerelease: bool) -> Vec<Release> {
     let mut releases: Vec<Release> = all
         .iter()
         .filter(|r| !r.get("draft").and_then(Value::as_bool).unwrap_or(false))
-        .filter(|r| r.get("prerelease").and_then(Value::as_bool).unwrap_or(false) == prerelease)
+        .filter(|r| prerelease || !r.get("prerelease").and_then(Value::as_bool).unwrap_or(false))
         .map(|r| {
             let version = text(r, "tag_name").trim_start_matches(['v', 'V']).to_string();
             let assets = r.get("assets").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -272,7 +276,17 @@ fn install_target(app: &AppHandle) -> Result<PathBuf, String> {
     {
         tauri::process::current_binary(&app.env()).map_err(|e| format!("Can't find this app's exe: {e}"))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        let command = crate::channel::get().update_command;
+        Err(if command.is_empty() {
+            "Get the new version from GitHub, or add the app's repository (Settings → General).".to_string()
+        } else {
+            format!("Update with your system, or run: {command}")
+        })
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = app;
         Err("Update the app with your package manager, or get the new version from GitHub.".to_string())
@@ -365,12 +379,10 @@ async fn install_inner(app: &AppHandle, version: &str, prerelease: bool) -> Resu
     if !rel.asset_url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) {
         return Err("The release file has an unexpected address".into());
     }
-    let what = match rel.relation {
-        "newer" => "Updating",
-        "same" => "Reinstalling",
-        _ => "Downgrading",
-    };
-    crate::note!("{what} {VERSION} -> {} ({})", rel.version, rel.asset_name);
+    if rel.relation != "newer" {
+        return Err(format!("Version {} isn't newer than this one", rel.version));
+    }
+    crate::note!("Updating {VERSION} -> {} ({})", rel.version, rel.asset_name);
 
     // Download next to the target so the final rename stays on one filesystem.
     let part = with_suffix(&target, ".update-part");
@@ -458,11 +470,24 @@ mod tests {
             json!({ "tag_name": "v2.1.0", "prerelease": true, "draft": true }),
         ];
         let pre = channel(&all, true);
-        assert_eq!(pre.len(), 1);
+        assert_eq!(pre.len(), 2); // normal releases too, but no drafts
         assert_eq!(pre[0].version, "2.0.0-beta2");
         // Linux: the package manager updates the app, so no file is picked.
         assert_eq!(pre[0].asset_url, if cfg!(windows) { "https://x/exe" } else { "" });
         let stable = channel(&all, false);
         assert_eq!((stable.len(), stable[0].relation), (1, "older"));
+    }
+
+    #[test]
+    fn prerelease_channel_gets_the_highest_version() {
+        let release = |tag: &str, pre: bool| json!({ "tag_name": tag, "prerelease": pre, "assets": [] });
+        let mut all = vec![release("v2.0.0-beta6", true), release("v2.0.0", false)];
+        // The final version replaces its betas in both channels.
+        assert_eq!(channel(&all, true)[0].version, "2.0.0");
+        assert_eq!(channel(&all, false)[0].version, "2.0.0");
+        // A later beta is only for the pre-release channel.
+        all.push(release("v2.1.0-beta1", true));
+        assert_eq!(channel(&all, true)[0].version, "2.1.0-beta1");
+        assert_eq!(channel(&all, false)[0].version, "2.0.0");
     }
 }

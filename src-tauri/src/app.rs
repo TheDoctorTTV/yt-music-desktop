@@ -93,6 +93,8 @@ pub fn run() {
             commands::sign_in,
             commands::sign_out,
             commands::open_external,
+            commands::update_channel,
+            commands::set_update_channel,
             commands::check_updates,
             commands::install_update,
             commands::quit,

@@ -307,6 +307,37 @@ pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Linux: the repository the package manager updates the app from. Null on
+/// Windows, where the update channel is a normal setting.
+#[tauri::command]
+pub fn update_channel() -> serde_json::Value {
+    #[cfg(target_os = "linux")]
+    {
+        json!(crate::channel::get())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        serde_json::Value::Null
+    }
+}
+
+/// Linux: switches that repository, after the system's password prompt.
+/// False if the user closed the prompt.
+#[tauri::command]
+pub async fn set_update_channel(prerelease: bool) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::channel::set(prerelease))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = prerelease;
+        Err("Only for Linux".into())
+    }
+}
+
 /// One update channel (releases or pre-releases) from GitHub, for About.
 #[tauri::command]
 pub async fn check_updates(app: AppHandle, prerelease: bool) -> Result<crate::updates::UpdateInfo, String> {

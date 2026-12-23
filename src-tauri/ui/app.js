@@ -161,7 +161,7 @@ function applySettings() {
   $("#theme-name").textContent = THEMES.find(([id]) => id === settings.theme)?.[1] ?? "";
   $("#set-sidebar").value = settings.sidebar;
   $("#set-discord").checked = settings.discord;
-  $("#set-prerelease").checked = !!settings.updatePrerelease;
+  renderChannel();
   $("#set-reduce-motion").checked = !!settings.reduceMotion;
   $("#set-reduce-transparency").checked = !!settings.reduceTransparency;
   document.body.classList.toggle("reduce-motion", reduceMotion());
@@ -1785,12 +1785,12 @@ function morphClose(modal) {
 
 /* ================================================================ updates
    As in the SmartHome app. Settings → General → "Pre-release updates" picks
-   the channel (off = releases only, on = pre-releases only). About has one
-   button for it all, and it only ever targets the newest version of the
-   channel:
+   the channel (off = releases only, on = pre-releases too). On Linux the
+   package manager updates the app, so the switch changes its repository
+   instead (channel.rs). About has one button for it all, and it only ever
+   targets the highest version of the channel:
      newest > running   Update
-     newest = running   Check for updates
-     newest < running   Downgrade (the running build isn't in the channel)
+     otherwise          Check for updates (it never downgrades)
    The check runs at startup and every 24 hours (looked at hourly, so a
    computer that slept catches up). When it finds a newer version that can be
    installed here, the update dialog asks: Update, or Skip (that version
@@ -1799,6 +1799,9 @@ let updInfo = null;   // last check_updates result
 let updChecked = 0;   // Date.now() of the last successful check
 let updPrompted = ""; // the version the dialog last asked about this run
 let installing = false;
+let channel = null;   // Linux: the package manager's repository (update_channel)
+let switching = false; // Linux: the password prompt is open
+let switchedNote = null; // Linux: [text, command] shown after switching
 let toastTimer = 0;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1825,11 +1828,47 @@ const PLATFORM_NAMES = { linux: "Linux", windows: "Windows", macos: "macOS" };
 const INSTALL_NAMES = { package: "system package", portable: "portable exe", debug: "debug build" };
 const platformName = () => PLATFORM_NAMES[info.os] || info.os || "this platform";
 
+/** Linux: the package manager's repository decides, elsewhere the setting. */
+const wantsPrerelease = () => !!(channel ? channel.prerelease : settings.updatePrerelease);
+
+/** Reads the repository again: add-repo.sh may have changed it meanwhile. */
+async function loadChannel() {
+  channel = await invoke("update_channel");
+  renderChannel();
+}
+
+function renderChannel() {
+  const box = $("#set-prerelease");
+  if (!switching) box.checked = wantsPrerelease();
+  box.disabled = installing || switching || (!!channel && !channel.canSwitch);
+  const [text, command] = channel?.note ? [channel.note, channel.fix] : switchedNote || ["", ""];
+  const note = $("#channel-note");
+  note.innerHTML = esc(text) + (command ? `<code>${esc(command)}</code>` : "");
+  note.hidden = !text;
+}
+
+/** Linux: the system asks for the password, then the repository is switched. */
+async function switchChannel(prerelease) {
+  switching = true;
+  renderChannel();
+  try {
+    if (await invoke("set_update_channel", { prerelease })) {
+      switchedNote = [prerelease
+        ? "Switched to pre-releases. You get the newest one with your next system update, or with:"
+        : `Switched to normal releases. You keep v${info.version} until a newer one is out. To update:`,
+      channel.updateCommand];
+    }
+  } catch (e) {
+    toast(`Couldn't switch: ${e}`, true);
+  } finally {
+    switching = false;
+    await loadChannel(); // puts the switch back if nothing changed
+  }
+}
+
 /** The release the button would install, or null when there's nothing to do. */
 function installTarget() {
-  const u = updInfo;
-  if (!u?.releases.length) return null;
-  return u.newer || u.ahead ? u.releases[0] : null;
+  return updInfo?.newer ? updInfo.releases[0] : null;
 }
 
 /** Why the target can't be installed here ("" if it can). */
@@ -1851,24 +1890,25 @@ function lastCheckedText() {
 /** `quiet`: no "you're up to date" message. `prompt`: show the update dialog if there's one to install. */
 async function checkUpdates(quiet, prompt = false) {
   const pill = $("#update-pill");
-  const prerelease = !!settings.updatePrerelease;
-  const channel = prerelease ? "pre-releases" : "releases";
   try {
+    await loadChannel();
+    const prerelease = wantsPrerelease();
+    const kind = prerelease ? "pre-releases" : "releases";
     const u = await invoke("check_updates", { prerelease });
-    if (prerelease !== !!settings.updatePrerelease) return; // channel switched meanwhile
+    if (prerelease !== wantsPrerelease()) return; // channel switched meanwhile
     updInfo = u;
     updChecked = Date.now();
     pill.classList.remove("ok", "warn", "bad");
     pill.classList.add(u.newer ? "warn" : "ok");
     $("#about-version").textContent = u.newer
       ? `Update available · ${u.newest}`
-      : u.ahead ? `Newer than all ${channel} · v${u.current}` : `Up to date · v${u.current}`;
+      : u.ahead ? `Newer than all ${kind} · v${u.current}` : `Up to date · v${u.current}`;
     $("#about-checked").textContent = lastCheckedText();
     renderUpdateButton();
     if (u.newer && !(prompt && promptUpdate()) && !quiet) toast(`YouTube Music Desktop ${u.newest} is available`);
     else if (!quiet && !u.newer) {
-      toast(!u.releases.length ? `No ${channel} published yet`
-        : u.ahead ? `You're on a newer version than all ${channel}` : "You're on the latest version");
+      toast(!u.releases.length ? `No ${kind} published yet`
+        : u.ahead ? `You're on a newer version than all ${kind}` : "You're on the latest version");
     }
   } catch (e) {
     dlog(`update check failed: ${e}`, "WARN");
@@ -1899,14 +1939,12 @@ function fillUpdateDialog(r, confirm) {
   const modal = $("#update-modal");
   modal.dataset.confirm = confirm ? "1" : "";
   const date = r.date ? new Date(r.date).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) : "";
-  const verb = r.relation === "older" ? "Downgrade" : "Update";
-  $("#upd-modal-title").textContent = `${verb} to ${r.version}?`;
+  $("#upd-modal-title").textContent = `Update to ${r.version}?`;
   $("#upd-modal-meta").textContent = [r.name && r.name !== r.version ? r.name : "", date, `you have v${info.version}`].filter(Boolean).join(" · ");
   $("#upd-modal-body").innerHTML = r.body ? renderNotes(r.body) : `<p class="notes-empty">This release has no notes.</p>`;
   $("#upd-modal-body").scrollTop = 0;
   $("#upd-modal-after").textContent = `Downloads ${r.asset_name} from GitHub. The app restarts when it's done.`;
   $("#upd-modal-skip").textContent = confirm ? "Cancel" : "Skip";
-  $("#upd-modal-update").textContent = verb;
 }
 
 function closeUpdateDialog(update) {
@@ -1923,14 +1961,14 @@ function closeUpdateDialog(update) {
   installUpdate();
 }
 
-/** "Update" / "Downgrade" when there's something installable, else "Check for updates". */
+/** "Update" when there's something installable, else "Check for updates". */
 function renderUpdateButton() {
   if (installing) return; // the button is showing a spinner
   const r = installTarget();
   const why = installBlocked(r);
   const b = $("#btn-updates");
-  const mode = !r || why ? "check" : r.relation === "older" ? "downgrade" : "update";
-  b.textContent = { check: "Check for updates", update: "Update", downgrade: "Downgrade" }[mode];
+  const mode = !r || why ? "check" : "update";
+  b.textContent = mode === "check" ? "Check for updates" : "Update";
   b.classList.toggle("primary", mode !== "check");
   b.classList.toggle("secondary", mode === "check");
   b.dataset.mode = mode;
@@ -1955,7 +1993,7 @@ async function installUpdate() {
   const btn = $("#btn-updates");
   btn.disabled = true;
   btn.innerHTML = `<span class="spin"></span>Installing`;
-  $("#set-prerelease").disabled = true;
+  renderChannel();
   showProgress(0, 0);
   try {
     // The app restarts and this never returns, unless it fails.
@@ -1965,7 +2003,7 @@ async function installUpdate() {
   } finally {
     installing = false;
     btn.disabled = false;
-    $("#set-prerelease").disabled = false;
+    renderChannel();
     $("#upd-progress").hidden = true;
     renderUpdateButton();
   }
@@ -1973,7 +2011,7 @@ async function installUpdate() {
 
 async function onUpdateButton() {
   const btn = $("#btn-updates");
-  if (btn.dataset.mode === "update" || btn.dataset.mode === "downgrade") {
+  if (btn.dataset.mode === "update") {
     // The dialog shows what's coming and is the confirmation.
     fillUpdateDialog(installTarget(), true);
     morphOpen($("#update-modal"), "#btn-updates");
@@ -2020,10 +2058,17 @@ function wireReleaseNotes() {
   });
   $("#upd-modal-skip").addEventListener("click", () => closeUpdateDialog(false));
   $("#upd-modal-update").addEventListener("click", () => closeUpdateDialog(true));
-  $("#set-prerelease").addEventListener("change", (e) => {
+  $("#set-prerelease").addEventListener("change", async (e) => {
+    const before = wantsPrerelease();
+    if (channel) {
+      await switchChannel(e.target.checked);
+      if (wantsPrerelease() === before) return;
+    } else {
+      await saveSettings({ updatePrerelease: e.target.checked });
+    }
     updInfo = null; // the result belongs to the other channel now
     updPrompted = "";
-    saveSettings({ updatePrerelease: e.target.checked }).then(() => checkUpdates(true));
+    checkUpdates(true);
   });
   for (const modal of [notes, upd]) {
     modal.addEventListener("click", (e) => {

@@ -4,6 +4,8 @@
 mod account;
 mod api;
 mod app;
+#[cfg(target_os = "linux")]
+mod channel;
 mod commands;
 mod desktop;
 mod diag;

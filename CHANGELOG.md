@@ -7,6 +7,18 @@ new empty `[Unreleased]` above it.
 
 ## [2.0.0-beta6] - Unreleased
 
+### Changed
+- Linux: Settings → General → Pre-release updates now switches the repository
+  your package manager updates the app from. It asks for your password each
+  time. Before, it only changed what About listed.
+- With pre-releases on, the app also updates to normal releases. Before, it
+  only looked at pre-releases, so a beta was never offered the final version.
+- Settings: a note under Pre-release updates on how to leave pre-releases.
+
+### Removed
+- Windows: the Downgrade button. For an older version, download it from
+  GitHub.
+
 ### Fixed
 - The play and pause icons could get stuck on top of each other after quick
   play/pause changes.

@@ -21,8 +21,9 @@ pub struct Settings {
     /// Player volume, 0 to 1. YouTube Music puts it back to 100% for each
     /// new song and every start, so app.rs keeps it (Hub::keep_volume).
     pub volume: f64,
-    /// Update channel: false = releases only, true = pre-releases only.
+    /// Update channel: false = releases only, true = pre-releases too.
     /// Defaults to the running version's kind (a beta checks pre-releases).
+    /// Not used on Linux: there it's the package manager's (channel.rs).
     pub update_prerelease: bool,
     /// A version whose startup update dialog was skipped: it isn't offered
     /// again; the next newer one is.

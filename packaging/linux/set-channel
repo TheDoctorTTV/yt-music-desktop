@@ -1,0 +1,57 @@
+#!/bin/bash
+# Points the package manager at normal releases or pre-releases, by editing
+# the repository file add-repo.sh made. It installs and updates nothing.
+#
+#   set-channel stable|beta
+#
+# Installed as /usr/lib/yt-music-desktop/set-channel. The app starts it with
+# pkexec for Settings → General → Pre-release updates (src-tauri/src/channel.rs),
+# so it runs as root: it takes only those two words, and only changes these
+# files. Their format has to match packaging/repos/add-repo.sh.in.
+#
+# Exit codes: 1 the file couldn't be changed, 2 wrong use, 3 no repository.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+
+apt=/etc/apt/sources.list.d/ytmdesktop.sources
+dnf=/etc/yum.repos.d/ytmdesktop.repo
+pacman=/etc/pacman.d/ytmdesktop.conf
+
+# change <file> <a line it must then have (regex)> <sed expression>...
+change() {
+  local file=$1 want=$2 expression args=()
+  shift 2
+  for expression in "$@"; do args+=(-e "$expression"); done
+  sed -i -E "${args[@]}" "$file"
+  grep -qE "$want" "$file" || { echo "$file isn't as add-repo.sh wrote it. Run add-repo.sh again." >&2; exit 1; }
+}
+
+main() {
+  local channel=${1:-} name=ytmdesktop
+  [[ $# -eq 1 && ( "$channel" == stable || "$channel" == beta ) ]] \
+    || { echo "Use: set-channel stable|beta" >&2; exit 2; }
+
+  if [[ -f "$apt" ]]; then
+    change "$apt" "^Suites: $channel\$" "s/^Suites:.*/Suites: $channel/"
+  elif [[ -f "$dnf" ]]; then
+    change "$dnf" "^baseurl=.*/rpm/$channel\$" \
+      "s|^(baseurl=.*/rpm/)(stable\|beta)\$|\1$channel|" \
+      "s|^name=.*|name=YouTube Music Desktop ($channel)|"
+    # dnf asks about the signing key again for the new address. Answered here,
+    # as in add-repo.sh, so updates don't stop at that question. Without a
+    # connection it's asked at the next update instead.
+    timeout 60 dnf -y --refresh --disablerepo='*' --enablerepo=ytmdesktop makecache >/dev/null 2>&1 || true
+  elif [[ -f "$pacman" ]]; then
+    # No "pacman -Sy" here: a new package list without a full update leads to
+    # partial upgrades. The next "pacman -Syu" gets the list.
+    if [[ "$channel" == beta ]]; then name=ytmdesktop-beta; fi
+    change "$pacman" "^Server = .*/$name/[\$]arch\$" \
+      "s|^\[ytmdesktop(-beta)?\]\$|[$name]|" \
+      "s|^(Server = .*/)ytmdesktop(-beta)?(/[\$]arch)\$|\1$name\3|"
+  else
+    echo "The app's repository isn't set up on this system." >&2
+    exit 3
+  fi
+}
+
+main "$@"

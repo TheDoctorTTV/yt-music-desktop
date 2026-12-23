@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The password prompt for set-channel. auth_admin (not auth_admin_keep):
+     the password is asked every time and covers that one run. -->
+<policyconfig>
+  <vendor>YouTube Music Desktop</vendor>
+  <vendor_url>https://github.com/TheDoctorTTV/yt-music-desktop</vendor_url>
+  <action id="net.thedoctorttv.ytmusicdesktop.set-channel">
+    <description>Change where YouTube Music Desktop gets updates</description>
+    <message>Enter your password to switch YouTube Music Desktop between normal releases and pre-releases</message>
+    <icon_name>net.thedoctorttv.ytmusicdesktop</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/yt-music-desktop/set-channel</annotate>
+  </action>
+</policyconfig>

@@ -13,7 +13,9 @@
 #   apt      /etc/apt/sources.list.d/ytmdesktop.sources, /etc/apt/keyrings/ytmdesktop.asc
 #   dnf      /etc/yum.repos.d/ytmdesktop.repo, /etc/pki/rpm-gpg/RPM-GPG-KEY-ytmdesktop
 #
-# Run it again to switch between normal releases and pre-releases.
+# Run it again to switch between normal releases and pre-releases, or use the
+# app's Settings. The app reads and edits these files (src-tauri/src/channel.rs,
+# packaging/linux/set-channel), so change their format there too.
 set -euo pipefail
 
 url='@URL@'
