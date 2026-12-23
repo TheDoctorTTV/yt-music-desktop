@@ -654,10 +654,10 @@ checks ─┬─► arch     (archlinux container, makepkg)          ─┐
 ```
 
 A tag push publishes the release; **Run workflow** stops after the builds and
-leaves the files as the run's artifacts. Rust caches are saved
-only on `main`; Microsoft's files (cargo-xwin, a slow download) on any branch,
-for that branch's own runs. Tags can only read `main`'s caches, so run the
-workflow on `main` now and then to keep them warm.
+leaves the files as the run's artifacts. Nothing is cached
+between runs: a tag can only read caches saved on `main`, so releases tagged
+on other branches would never find one. Most of the Windows job's time is
+cargo-xwin downloading Microsoft's files (about 10 minutes).
 
 **To release:**
 

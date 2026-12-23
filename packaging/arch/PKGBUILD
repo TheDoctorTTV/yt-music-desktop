@@ -15,19 +15,14 @@ options=('!debug' '!lto')
 source=('yt-music-desktop-source.tar.gz')
 sha256sums=('SKIP')
 
-_target() {
-  # The workflow points this at src-tauri/target, which it keeps between runs.
-  echo "${YTMD_CARGO_TARGET_DIR:-$srcdir/target}"
-}
-
 build() {
   cd "$srcdir/yt-music-desktop/src-tauri"
-  CARGO_TARGET_DIR="$(_target)" cargo build --release --features tauri/custom-protocol
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --features tauri/custom-protocol
 }
 
 package() {
   cd "$srcdir/yt-music-desktop"
-  install -Dm755 "$(_target)/release/youtube-music-desktop" "$pkgdir/usr/bin/youtube-music-desktop"
+  install -Dm755 "$srcdir/target/release/youtube-music-desktop" "$pkgdir/usr/bin/youtube-music-desktop"
   install -Dm644 packaging/net.thedoctorttv.ytmusicdesktop.desktop \
     "$pkgdir/usr/share/applications/net.thedoctorttv.ytmusicdesktop.desktop"
   # Switches the update repository (Settings → General), and its password prompt.
