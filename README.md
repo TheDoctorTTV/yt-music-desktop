@@ -29,7 +29,7 @@ Then install the app:
 |---|---|
 | Arch | `sudo pacman -Syu yt-music-desktop` |
 | Ubuntu, Debian | `sudo apt update && sudo apt install yt-music-desktop` |
-| Fedora | `sudo dnf install --refresh yt-music-desktop` |
+| Fedora | `sudo dnf install --refresh yt-music-desktop`<br>To update: `sudo dnf upgrade --refresh yt-music-desktop` |
 
 What the script does, and how to undo it: [Docs.md](Docs.md#package-repositories).
 

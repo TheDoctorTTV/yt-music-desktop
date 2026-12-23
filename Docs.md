@@ -729,6 +729,9 @@ undo it:
 curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s remove
 ```
 
+On Fedora, `dnf install` doesn't update an app that's already installed, so
+the script also shows `dnf upgrade`.
+
 On Arch, `sudo pacman -Syu yt-music-desktop` names the package on purpose:
 pacman then installs the repository's version even over a `_beta` one it
 thinks is newer.

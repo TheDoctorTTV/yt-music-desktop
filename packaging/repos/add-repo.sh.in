@@ -115,11 +115,13 @@ EOF
     empty=yes
   fi
   next="sudo dnf install --refresh yt-music-desktop"
+  # Unlike pacman and apt, dnf's install leaves an installed app at its version.
+  update="sudo dnf upgrade --refresh yt-music-desktop"
 }
 
 # In a function, so a download that is cut short runs nothing.
 main() {
-  local channel ids manager next='' empty=no
+  local channel ids manager next='' update='' empty=no
 
   case "${1:-}" in
     '')          channel=stable ;;
@@ -147,6 +149,11 @@ main() {
     echo "Added the $manager repository (stable), but there's no normal release for"
     echo "your system yet, only pre-releases. To get those, run this again with:"
     echo "  curl -fsSL $url/add-repo.sh | sudo bash -s beta"
+  elif [[ -n "$update" ]]; then
+    echo "Added the $manager repository ($channel). Now install the app with:"
+    echo "  $next"
+    echo "Or, if you already have it, update it with:"
+    echo "  $update"
   else
     echo "Added the $manager repository ($channel). Now install or update the app with:"
     echo "  $next"

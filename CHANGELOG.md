@@ -7,6 +7,10 @@ new empty `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Fixed
+- Fedora: `add-repo.sh` gave a command that doesn't update an installed app.
+  It now shows `dnf upgrade` for that.
+
 ## [2.0.0-beta5] - 2026-12-22
 
 ### Fixed
