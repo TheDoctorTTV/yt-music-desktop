@@ -98,7 +98,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel git rust webkit2gtk-4.1 gtk3 librsvg xdotool \
-            gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
+            gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav polkit
           useradd -m builder
 
       - uses: actions/checkout@v4
