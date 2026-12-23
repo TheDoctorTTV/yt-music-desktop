@@ -185,6 +185,10 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     let discord_on = store.get().discord;
     let volume = store.get().volume;
+    let (red, green, blue) = store.get().background();
+    // Runs before the page is parsed; the script in index.html's <head> uses
+    // it. The name is one of settings::THEMES, so it needs no escaping.
+    let theme_script = format!("window.__THEME__ = \"{}\";", store.get().theme);
     app.manage(store);
     // Before the main window: its page asks for this first.
     app.manage(Ready::new());
@@ -199,8 +203,10 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(width, height)
         .min_inner_size(crate::window_size::MIN.0, crate::window_size::MIN.1)
         .additional_browser_args(desktop::WEBVIEW2_ARGS)
-        // The Amethyst background, so the window never flashes white.
-        .background_color(Color(0x2a, 0x1a, 0x33, 255))
+        // The saved theme from the first frame: the window's background
+        // until the page is drawn, then the page itself.
+        .background_color(Color(red, green, blue, 255))
+        .initialization_script(theme_script)
         .on_page_load(|_, payload| match payload.event() {
             PageLoadEvent::Started => debug!("UI page loading {}", payload.url()),
             PageLoadEvent::Finished => info!("UI page loaded"),

@@ -5,6 +5,12 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
+## [2.0.0-beta7] - Unreleased
+
+### Fixed
+- The purple Amethyst theme could show for a moment when the app started,
+  before changing to the theme you picked.
+
 ## [2.0.0-beta6] - 2026-12-23
 
 ### Changed
@@ -291,7 +297,8 @@ First stable Qt release. This is the cumulative release changelog from the
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
 
-[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta5...HEAD
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta6...HEAD
+[2.0.0-beta7]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta7
 [2.0.0-beta6]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta6
 [2.0.0-beta5]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta5
 [2.0.0-beta4]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta4

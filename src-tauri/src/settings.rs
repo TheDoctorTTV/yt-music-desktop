@@ -5,8 +5,19 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-pub const THEMES: [&str; 10] = [
-    "amethyst", "cobalt", "ruby", "graphite", "evergreen", "lagoon", "amber", "rose", "ember", "midnight",
+/// Each theme and its `--deep` colour (0xRRGGBB, the same as in ui/style.css):
+/// the window's background until the page is drawn.
+pub const THEMES: [(&str, u32); 10] = [
+    ("amethyst", 0x2a1a33),
+    ("cobalt", 0x182131),
+    ("ruby", 0x331d23),
+    ("graphite", 0x222226),
+    ("evergreen", 0x182820),
+    ("lagoon", 0x162a2b),
+    ("amber", 0x2e2518),
+    ("rose", 0x311c29),
+    ("ember", 0x2f211b),
+    ("midnight", 0x0a1426),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,10 +65,16 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The theme's `--deep` colour as red, green, blue.
+    pub fn background(&self) -> (u8, u8, u8) {
+        let (_, rgb) = THEMES.iter().find(|(name, _)| *name == self.theme).unwrap_or(&THEMES[0]);
+        ((rgb >> 16) as u8, (rgb >> 8) as u8, *rgb as u8)
+    }
+
     /// Unknown values (from an older or hand-edited file) fall back to the defaults.
     fn cleaned(mut self) -> Self {
         let defaults = Self::default();
-        if !THEMES.contains(&self.theme.as_str()) {
+        if !THEMES.iter().any(|(name, _)| *name == self.theme) {
             self.theme = defaults.theme;
         }
         if self.sidebar != "left" && self.sidebar != "right" {

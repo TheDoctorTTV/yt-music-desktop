@@ -155,7 +155,7 @@ function showSection(id) {
 
 /* ================================================================ settings */
 function applySettings() {
-  document.body.dataset.theme = settings.theme;
+  document.documentElement.dataset.theme = settings.theme;
   document.body.dataset.side = settings.sidebar;
   $$(".swatch").forEach((c) => c.classList.toggle("sel", c.dataset.pick === settings.theme));
   $("#theme-name").textContent = THEMES.find(([id]) => id === settings.theme)?.[1] ?? "";

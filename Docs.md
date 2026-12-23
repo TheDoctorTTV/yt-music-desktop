@@ -489,6 +489,11 @@ WebKit doesn't register a second media player next to ours.
 - **Themes.** All colours come from `--bg`, `--deep`, `--accent`,
   `--accent2`, `--tile` (`ui/style.css`). Use only these in new elements.
   A theme card carries its own `data-theme`, so it draws in that theme.
+  The app's own `data-theme` is on `<html>`. At startup `app.rs` passes the
+  saved theme to the page before it's parsed, and a script in `index.html`'s
+  `<head>` sets it, so the first frame is already right. The window's
+  background uses the theme's `--deep`, from `THEMES` in `settings.rs`: keep
+  the two in step.
 - **Icons** are [Tabler Icons](https://github.com/tabler/tabler-icons)
   (outline, MIT, credited at the top of `ui/index.html` and next to `ICONS`
   in `ui/app.js`). Each is pasted as its inner `<path>`s, without Tabler's own
