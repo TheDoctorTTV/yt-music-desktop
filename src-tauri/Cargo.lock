@@ -4898,7 +4898,7 @@ dependencies = [
 
 [[package]]
 name = "youtube-music-desktop"
-version = "2.0.0-beta5"
+version = "2.0.0-beta6"
 dependencies = [
  "hex",
  "image",

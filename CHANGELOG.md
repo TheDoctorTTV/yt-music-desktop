@@ -5,9 +5,11 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
-## [Unreleased]
+## [2.0.0-beta6] - Unreleased
 
 ### Fixed
+- The play and pause icons could get stuck on top of each other after quick
+  play/pause changes.
 - Fedora: `add-repo.sh` gave a command that doesn't update an installed app.
   It now shows `dnf upgrade` for that.
 
@@ -277,7 +279,9 @@ First stable Qt release. This is the cumulative release changelog from the
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
 
-[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta4...HEAD
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta5...HEAD
+[2.0.0-beta6]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta6
+[2.0.0-beta5]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta5
 [2.0.0-beta4]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta4
 [2.0.0-beta3]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta3
 [2.0.0-beta2]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta2

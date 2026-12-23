@@ -1253,7 +1253,11 @@ const fade = (el, show, duration = 300) =>
     while the new one grows in, in the same spot. `turn` adds a quarter turn. */
 function swapIcon(el, name, turn = 0) {
   if (el.dataset.icon === name) return;
-  const old = el.querySelector("svg");
+  // A swap can start before the last one's fade ends, with two icons in the
+  // button: the newest is the current one, the rest are removed at once.
+  const icons = [...el.querySelectorAll("svg")];
+  const old = icons.pop();
+  icons.forEach((icon) => icon.remove());
   if (!old) { drawIcon(el, name); return; }
   el.dataset.icon = name;
   el.insertAdjacentHTML("beforeend", svg(name));

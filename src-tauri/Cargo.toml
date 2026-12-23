@@ -4,7 +4,7 @@ description = "Unofficial YouTube Music desktop app"
 edition = "2021"
 license = "GPL-3.0-only"
 name = "youtube-music-desktop"
-version = "2.0.0-beta5"
+version = "2.0.0-beta6"
 
 [package.metadata]
 # Read by .github/workflows/release.yml: true -> GitHub pre-release, false -> latest.
