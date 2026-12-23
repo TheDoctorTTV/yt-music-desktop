@@ -10,6 +10,8 @@ new empty `[Unreleased]` above it.
 ### Fixed
 - The purple Amethyst theme could show for a moment when the app started,
   before changing to the theme you picked.
+- With the sidebar set to the right, it could show on the left for a moment
+  when the app started.
 
 ## [2.0.0-beta6] - 2026-12-23
 

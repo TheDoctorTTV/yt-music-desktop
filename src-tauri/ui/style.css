@@ -53,14 +53,14 @@ button, input { font: inherit; color: inherit; }
 /* isolation keeps the header's z-index inside the app, under the Now playing view. */
 .app { display: flex; min-height: 0; grid-row: 1; grid-column: 1; isolation: isolate; }
 /* Settings → Layout: sidebar on the right. */
-body[data-side="right"] .app { flex-direction: row-reverse; }
+html[data-side="right"] .app { flex-direction: row-reverse; }
 
 /* ------------------------------------------------------------ sidebar */
 .nav {
   width: 220px; flex: none; background: var(--deep); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; padding: 22px 14px 16px; overflow-y: auto;
 }
-body[data-side="right"] .nav { border-right: 0; border-left: 1px solid var(--line); }
+html[data-side="right"] .nav { border-right: 0; border-left: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 22px; }
 .brand-icon { width: 44px; height: 44px; flex: none; object-fit: contain; }
 .brand-name { font-size: 15px; font-weight: 600; line-height: 1.2; }

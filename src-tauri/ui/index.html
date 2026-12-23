@@ -6,12 +6,15 @@
        https://github.com/tabler/tabler-icons. Drawn by app.js into [data-icon]. -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>YouTube Music Desktop</title>
-  <!-- The saved theme (set by app.rs), before anything is drawn. Settings
-       only load later, in app.js. -->
-  <script>document.documentElement.dataset.theme = window.__THEME__ || "amethyst";</script>
+  <!-- The saved theme and sidebar side (set by app.rs), before anything is
+       drawn. Settings only load later, in app.js. -->
+  <script>
+    document.documentElement.dataset.theme = window.__THEME__ || "amethyst";
+    document.documentElement.dataset.side = window.__SIDEBAR__ || "left";
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-side="left">
+<body>
   <div class="app">
     <!-- ------------------------------------------------ main sidebar -->
     <nav class="nav">
