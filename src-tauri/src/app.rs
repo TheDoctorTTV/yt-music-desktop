@@ -28,6 +28,7 @@ use crate::{commands, debug, desktop, info, settings, warn};
 
 const PLAYER_JS: &str = include_str!("../js/player.js");
 const QUEUE_JS: &str = include_str!("../js/queue.js");
+const VOLUME_LOG_JS: &str = include_str!("../js/volume-log.js");
 const POLL: Duration = Duration::from_millis(500);
 /// For a few seconds after a player action or a song change: the UI sees
 /// the new song (and that it started) sooner.
@@ -231,7 +232,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         Some(path) => Url::from_file_path(path).unwrap_or_else(|_| Url::parse(player::HOME).unwrap()),
         None => Url::parse(player::HOME).expect("valid URL"),
     };
-    let engine = WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(start.clone()))
+    let mut engine = WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(start.clone()))
         .devtools(cfg!(debug_assertions))
         .title("YouTube Music engine")
         .inner_size(1200.0, 800.0)
@@ -255,8 +256,12 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
                     hub.set_status("ready", "page load finished");
                 }
             }
-        })
-        .build()?;
+        });
+    if crate::log::DEBUG_BUILD {
+        // Notes who changes the volume, for the log.
+        engine = engine.initialization_script(VOLUME_LOG_JS);
+    }
+    let engine = engine.build()?;
     info!("Engine window created (hidden), loading {start}");
     // The engine is never seen and plays audio only, so its page needn't be
     // drawn on the GPU: without hardware acceleration it keeps no textures
@@ -343,57 +348,56 @@ impl Resume {
 /// The volume Hub::keep_volume keeps.
 struct Volume {
     wanted: f64,
-    /// The song it was last put back for, and until when.
-    song: String,
-    enforce_until: Instant,
+    /// When it was last put back.
     last_applied: Option<Instant>,
     /// Changed since it was last saved (when).
     unsaved: Option<Instant>,
-    /// Just chosen in the UI: the engine hasn't caught up yet.
+    /// Just chosen: the engine hasn't caught up yet.
     quiet_until: Instant,
 }
 
 impl Volume {
-    /// Put back for this long after a song starts: YouTube Music's reset
-    /// can land a moment after the first snapshot of the new song.
-    const ENFORCE: Duration = Duration::from_secs(4);
     /// Don't send it more often than this while waiting for it to land.
     const RETRY: Duration = Duration::from_millis(600);
     /// Saved once it hasn't changed for this long.
     const SAVE_AFTER: Duration = Duration::from_millis(1500);
-    /// After a change from the UI, snapshots are ignored this long.
+    /// After a new choice, snapshots are ignored this long.
     const QUIET: Duration = Duration::from_millis(1200);
 
     fn new(wanted: f64) -> Self {
-        let now = Instant::now();
-        Self { wanted, song: String::new(), enforce_until: now, last_applied: None, unsaved: None, quiet_until: now }
+        Self { wanted, last_applied: None, unsaved: None, quiet_until: Instant::now() }
     }
 
+    /// Chosen by the user: the slider, the speaker button or MPRIS.
     fn chosen(&mut self, volume: f64) {
+        let now = Instant::now();
         if (volume - self.wanted).abs() > f64::EPSILON {
             self.wanted = volume;
-            self.unsaved = Some(Instant::now());
+            self.unsaved = Some(now);
         }
+        // Snapshots taken before the engine got it still show the old one.
+        self.quiet_until = now + Self::QUIET;
     }
 
-    /// From one engine snapshot: the volume to send to the engine, if any,
-    /// and the volume to save, if it's time.
-    fn check(&mut self, song: &str, engine: f64) -> (Option<f64>, Option<f64>) {
+    /// The engine has the wanted volume. PipeWire and PulseAudio store
+    /// volume as 65536 steps of its cube root, so 5% comes back as 5.0002%.
+    /// Compared the same way, a small change at a low volume (2% to 1.4%)
+    /// still counts.
+    fn matches(&self, engine: f64) -> bool {
+        (engine.max(0.0).cbrt() - self.wanted.cbrt()).abs() <= 2.0 / 65536.0
+    }
+
+    /// From one engine snapshot: the volume to put back, if the engine has
+    /// another, and the volume to save, if it's time.
+    fn check(&mut self, engine: f64) -> (Option<f64>, Option<f64>) {
         let now = Instant::now();
-        if song != self.song {
-            self.song = song.to_string();
-            self.enforce_until = now + Self::ENFORCE;
-        }
-        let differs = (engine - self.wanted).abs() > 0.01 && now >= self.quiet_until;
         let mut apply = None;
-        if differs && now < self.enforce_until {
-            if self.last_applied.is_none_or(|t| now.duration_since(t) >= Self::RETRY) {
-                self.last_applied = Some(now);
-                apply = Some(self.wanted);
-            }
-        } else if differs {
-            // Changed outside the app's own slider: that's the new choice.
-            self.chosen(engine);
+        if now >= self.quiet_until
+            && !self.matches(engine)
+            && self.last_applied.is_none_or(|t| now.duration_since(t) >= Self::RETRY)
+        {
+            self.last_applied = Some(now);
+            apply = Some(self.wanted);
         }
         let save = match self.unsaved {
             Some(t) if now.duration_since(t) >= Self::SAVE_AFTER => {
@@ -489,28 +493,26 @@ impl Hub {
         }
     }
 
-    /// The volume chosen in the UI (player_command "volume").
+    /// The volume chosen in the UI (player_command "volume") or by another
+    /// program through MPRIS.
     pub fn set_volume(&self, volume: f64) {
         if volume.is_finite() {
-            let mut v = self.volume.lock().unwrap();
-            v.chosen(volume.clamp(0.0, 1.0));
-            // Snapshots taken before the engine got it still show the old one.
-            v.quiet_until = Instant::now() + Volume::QUIET;
+            self.volume.lock().unwrap().chosen(volume.clamp(0.0, 1.0));
         }
     }
 
-    /// YouTube Music starts every song (and every app start) at 100%.
-    /// For the first seconds of each song the chosen volume is put back;
-    /// after that, a change made elsewhere (MPRIS, the engine window) is
-    /// taken as the new choice. The choice is saved to settings.json once it
-    /// has stayed the same for a moment.
+    /// Only the user changes the volume (set_volume). YouTube Music starts
+    /// every song at 100% and sets its own volume again now and then, so
+    /// whenever the engine has another volume, the chosen one is put back.
+    /// The choice is saved to settings.json once it has stayed the same for
+    /// a moment.
     fn keep_volume(&self, state: &PlayerState) {
         if state.id.is_empty() || !state.volume.is_finite() {
             return;
         }
-        let (apply, save) = self.volume.lock().unwrap().check(&state.id, state.volume);
+        let (apply, save) = self.volume.lock().unwrap().check(state.volume);
         if let Some(volume) = apply {
-            debug!("Volume: putting back {:.0}% (the engine has {:.0}%)", volume * 100.0, state.volume * 100.0);
+            debug!("Volume: putting back {:.3}% (the engine has {:.3}%)", volume * 100.0, state.volume * 100.0);
             let _ = player::action(&self.engine, "volume", Some(volume));
         }
         if let Some(volume) = save {
@@ -700,6 +702,13 @@ impl Hub {
 
     fn update(&self, mut state: PlayerState, on_player: bool) {
         state.discord_enabled = self.discord_on.load(Ordering::SeqCst);
+        for note in std::mem::take(&mut state.volume_log) {
+            debug!("Volume trace: {note}");
+            #[cfg(target_os = "linux")]
+            if note.contains("by no script") {
+                crate::diag::audio_streams("volume changed from outside");
+            }
+        }
         if on_player {
             // The page answered: it's usable even if its load event is late.
             self.set_status("ready", "page answered the poll");
@@ -761,6 +770,8 @@ impl Hub {
         }
         if seen.status != state.status {
             crate::note!("Player: {} at {}, volume {:.0}%", state.status, clock(state.position), state.volume * 100.0);
+            #[cfg(target_os = "linux")]
+            crate::diag::audio_streams("play state changed");
             seen.status = state.status.clone();
         }
     }
@@ -932,23 +943,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn volume_is_put_back_when_a_song_starts() {
-        let mut v = Volume::new(0.3);
-        // A new song at YouTube Music's 100%: the saved 30% goes back.
-        assert_eq!(v.check("song-a", 1.0), (Some(0.3), None));
+    fn volume_is_put_back_when_the_engine_changes_it() {
+        let mut v = Volume::new(0.02);
+        // A new song at YouTube Music's 100%: the chosen 2% goes back.
+        assert_eq!(v.check(1.0), (Some(0.02), None));
         // Not again straight away while it lands.
-        assert_eq!(v.check("song-a", 1.0), (None, None));
-        // Already right: nothing to send.
-        assert_eq!(v.check("song-b", 0.3).0, None);
+        assert_eq!(v.check(1.0), (None, None));
+        // Later in the song YouTube's player sets 5%: put back too, and
+        // never taken as the new choice.
+        v.last_applied = None;
+        assert_eq!(v.check(0.05), (Some(0.02), None));
+        assert_eq!(v.wanted, 0.02);
+        assert!(v.unsaved.is_none());
+        // Its lower volume for a loud song.
+        v.last_applied = None;
+        assert_eq!(v.check(0.0138).0, Some(0.02));
+    }
+
+    #[test]
+    fn a_volume_rounded_by_the_system_is_left_alone() {
+        // As the engine reported 5% and 1%.
+        assert_eq!(Volume::new(0.05).check(0.05000205710530281).0, None);
+        assert_eq!(Volume::new(0.01).check(0.009999356232583523).0, None);
+        assert_eq!(Volume::new(0.0).check(0.0).0, None);
     }
 
     #[test]
     fn a_slider_change_is_not_undone_by_an_old_snapshot() {
         let mut v = Volume::new(0.3);
         v.chosen(0.8);
-        v.quiet_until = Instant::now() + Volume::QUIET;
         // The engine still shows the old value: left alone.
-        assert_eq!(v.check("song-a", 0.3).0, None);
+        assert_eq!(v.check(0.3).0, None);
         assert_eq!(v.wanted, 0.8);
     }
 }

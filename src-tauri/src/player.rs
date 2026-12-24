@@ -54,6 +54,10 @@ pub struct PlayerState {
     pub quality: String,
     /// An ad is playing: the player bar says so, seeking and skipping are off.
     pub ad: bool,
+    /// Debug builds: who changed the volume since the last snapshot
+    /// (js/volume-log.js). Logged by app.rs, not passed on.
+    #[serde(skip_serializing)]
+    pub volume_log: Vec<String>,
 }
 
 /// A name in the player bar that opens a page (artist or album).
@@ -107,6 +111,7 @@ impl Default for PlayerState {
             has_song_version: false,
             quality: String::new(),
             ad: false,
+            volume_log: Vec::new(),
         }
     }
 }
@@ -189,9 +194,16 @@ pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<
             number()?
         ),
         // Through YouTube's player too, so its own volume setting follows;
-        // then the video itself, for the exact value.
+        // then the video itself, for the exact value. __ytmdVolumeBy tells
+        // js/volume-log.js (debug builds) that the app is asking.
+        // Unmuting raises YouTube's volume to at least 5%, and it applies
+        // that to the video later on: only when muted, and before setVolume.
+        // setVolume takes whole percentages: at least 1, so a very low volume
+        // isn't rounded down to silence.
         "volume" => format!(
-            "const x={}; if(p?.setVolume) {{ p.setVolume(Math.round(x*100)); if(x>0) p.unMute?.(); }} if(v) v.volume=x;",
+            "const x={}; globalThis.__ytmdVolumeBy='the app'; \
+             try {{ if(p?.setVolume) {{ if(x>0 && p.isMuted?.()) p.unMute?.(); p.setVolume(x>0 ? Math.max(1,Math.round(x*100)) : 0); }} if(v) v.volume=x; }} \
+             finally {{ globalThis.__ytmdVolumeBy=''; }}",
             number()?.clamp(0.0, 1.0)
         ),
         "repeat" => "document.querySelector('ytmusic-player-bar .repeat')?.click();".to_string(),

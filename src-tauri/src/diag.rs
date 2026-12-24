@@ -293,3 +293,37 @@ fn display() -> Vec<String> {
 fn display() -> Vec<String> {
     vec![format!("WebView2 arguments: {}", crate::desktop::WEBVIEW2_ARGS)]
 }
+
+/// Debug builds on Linux: the app's own streams in PipeWire/PulseAudio, for
+/// the volume trace. A new stream number means the web view opened a new
+/// stream (the audio system gives it the volume it remembers for the app);
+/// the same number with another volume means something changed it live.
+#[cfg(target_os = "linux")]
+pub fn audio_streams(reason: &'static str) {
+    if !crate::log::DEBUG_BUILD {
+        return;
+    }
+    std::thread::spawn(move || {
+        let output = std::process::Command::new("pactl").env("LC_ALL", "C").args(["list", "sink-inputs"]).output();
+        let Ok(output) = output else {
+            crate::debug!("Audio stream ({reason}): pactl isn't available");
+            return;
+        };
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let mut found = false;
+        for block in text.split("Sink Input #").skip(1) {
+            if !block.contains("youtube-music-desktop") && !block.contains("ytmusicdesktop") {
+                continue;
+            }
+            found = true;
+            let field = |name: &str| block.lines().map(str::trim).find(|l| l.starts_with(name)).unwrap_or("?");
+            crate::debug!(
+                "Audio stream ({reason}): #{}, {}, {}, {}",
+                block.lines().next().unwrap_or("?"), field("Volume:"), field("Mute:"), field("Corked:")
+            );
+        }
+        if !found {
+            crate::debug!("Audio stream ({reason}): the app has none");
+        }
+    });
+}

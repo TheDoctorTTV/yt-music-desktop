@@ -1215,13 +1215,19 @@ function showPlayState(status, quiet) {
   }
 }
 
+// The volume slider is curved: hearing isn't linear, so quiet volumes get
+// more of the slider (0-5% volume is its first third). Same curve as
+// PipeWire's mixer. `position` is the handle's place, 0 to 1.
+const toVolume = (position) => position ** 3;
+const toPosition = (volume) => Math.cbrt(volume);
+
 /** The speaker shows the level: muted (✕), one wave below half, two from
     half up. The waves grow and fade (CSS on data-level) instead of the
     icon being swapped. */
-function drawVolumeIcon(volume) {
+function drawVolumeIcon(position) {
   const mute = $("#btn-mute");
   if (mute.dataset.icon !== "volume-levels") drawIcon(mute, "volume-levels");
-  const level = volume <= 0 ? "0" : volume < 0.5 ? "1" : "2";
+  const level = position <= 0 ? "0" : position < 0.5 ? "1" : "2";
   mute.dataset.level = level;
   mute.title = level === "0" ? "Unmute" : "Mute";
 }
@@ -1357,7 +1363,7 @@ function renderPlayer(s) {
   ["#btn-repeat", "#btn-shuffle", "#btn-dismiss"].forEach((sel) => { $(sel).disabled = !s.available; });
 
   // While dragging, the slider already set the icon; the engine's answer lags.
-  if (!$("#volume").matches(":active")) drawVolumeIcon(s.volume ?? 1);
+  if (!$("#volume").matches(":active")) drawVolumeIcon(toPosition(s.volume ?? 1));
 
   renderNowCover();
   // Until the engine reports the state a click asked for, the button keeps
@@ -1384,7 +1390,7 @@ function renderPlayer(s) {
 
   const vol = $("#volume");
   if (document.activeElement !== vol) {
-    vol.value = String(s.volume ?? 1);
+    vol.value = String(toPosition(s.volume ?? 1));
     setFill(vol);
   }
 }
@@ -1451,9 +1457,9 @@ function wirePlayer() {
     setFill(vol);
     drawVolumeIcon(Number(vol.value));
     const now = Date.now();
-    if (now - last > 80) { last = now; call("player_command", { action: "volume", value: Number(vol.value) }); }
+    if (now - last > 80) { last = now; call("player_command", { action: "volume", value: toVolume(Number(vol.value)) }); }
   });
-  vol.addEventListener("change", () => call("player_command", { action: "volume", value: Number(vol.value) }));
+  vol.addEventListener("change", () => call("player_command", { action: "volume", value: toVolume(Number(vol.value)) }));
 
   // An app, not a web page: no browser shortcuts (reload, print, save,
   // find in page, view source, zoom, the inspector). The inspector

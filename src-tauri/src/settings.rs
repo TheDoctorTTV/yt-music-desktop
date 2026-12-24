@@ -29,8 +29,8 @@ pub struct Settings {
     pub sidebar: String,
     /// Discord Rich Presence on or off.
     pub discord: bool,
-    /// Player volume, 0 to 1. YouTube Music puts it back to 100% for each
-    /// new song and every start, so app.rs keeps it (Hub::keep_volume).
+    /// Player volume, 0 to 1. YouTube Music changes it on its own (100%
+    /// for each new song), so app.rs keeps it (Hub::keep_volume).
     pub volume: f64,
     /// Update channel: false = releases only, true = pre-releases too.
     /// Defaults to the running version's kind (a beta checks pre-releases).

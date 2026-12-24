@@ -7,11 +7,17 @@ new empty `[Unreleased]` above it.
 
 ## [2.0.0-beta7] - Unreleased
 
+### Changed
+- The volume slider gives quiet volumes more room, so a low volume is easier
+  to set exactly.
+
 ### Fixed
 - The purple Amethyst theme could show for a moment when the app started,
   before changing to the theme you picked.
 - With the sidebar set to the right, it could show on the left for a moment
   when the app started.
+- The volume could change on its own during a song, mostly from below 5% up
+  to 5%, and stay there.
 
 ## [2.0.0-beta6] - 2026-12-23
 

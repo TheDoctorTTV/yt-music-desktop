@@ -261,15 +261,28 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
 - Settings (theme, sidebar side, Discord, volume, update channel and a
   skipped update, Reduce motion and Reduce transparency) are saved in
   `settings.json` in the app's config folder.
-- **Volume is kept** (`Hub::keep_volume`): YouTube Music starts every song,
-  and every app start, at 100%. The slider sets the volume through YouTube's
-  player (`setVolume`, so its own setting follows) and the video. For the
-  first 4 seconds of each song the chosen volume is put back if the engine
-  has another; after that, a change made elsewhere (the media controls, the
-  engine window) becomes the new choice. Snapshots in the 1.2 s after a
-  slider change are ignored, so an old one can't undo it. The volume is
-  saved once it has stayed put for 1.5 s; the Settings page can't overwrite
-  it with an old copy.
+- **Volume is kept** (`Hub::keep_volume`): only the user changes it, with the
+  slider, the speaker button or another program's media controls (MPRIS).
+  YouTube Music starts every song, and every app start, at 100%, and its
+  player sets its own volume again now and then (lowered for loud songs). So
+  whenever the engine has another volume, the chosen one is put back, at the
+  next poll and at most every 0.6 s. This also undoes changes to the app's
+  stream in the system's mixer: the web view reports those and YouTube's the
+  same way. Values are compared by cube root, because PipeWire rounds them.
+  Snapshots in the 1.2 s after a new choice are ignored, so an old one can't
+  undo it. The volume is saved once it has stayed put for 1.5 s; the Settings
+  page can't overwrite it with an old copy.
+- The volume is set through YouTube's player (`setVolume`, so its own setting
+  follows) and then on the video. `unMute` is only called when the player is
+  muted, and before `setVolume`: it raises YouTube's volume to at least 5%,
+  which the player would apply to the video later in the song. `setVolume`
+  takes whole percentages, so a volume under 1% is sent as 1 there (the video
+  gets the exact value).
+- **The volume slider is curved** (`toVolume` and `toPosition` in `app.js`):
+  volume = position³, as in PipeWire's mixer, because hearing isn't linear.
+  The slider is 110 px wide; 0–5% volume gets about 40 of them instead of 5.
+  Only the slider and the speaker icon use positions: settings, commands and
+  MPRIS keep the real volume.
 - The Settings page uses the SmartHome app's layout: a centred title and
   collapsible cards (Theme; General with the sidebar side and Discord Rich
   Presence). Cards slide open and shut and remember which are open; the
@@ -459,12 +472,33 @@ What the log records:
 | System (`diag.rs`, at startup) | App and Tauri version, web view version (WebKitGTK/WebView2), OS and kernel, CPU and threads, memory, each GPU with its driver, session type and desktop, the display variables `desktop.rs` set, executable path, config/data/cache folders, locale |
 | Startup | Settings loaded, main window created, engine window created, setup done, UI page loaded |
 | Engine page | Load started/finished and how long it took; the page's own timing (DNS, connect, first byte, DOM ready, load), resource counts and sizes, the slowest downloads, whether `ytcfg` and the YouTube Music app are there; status changes with the reason; URL changes; slow or lost poll answers |
-| Player | Track changes (ID, title, artist, length, album), play state changes, player actions from the UI, Play requests, each queue read (items, which plays, where autoplay starts, source, chips, Related found) |
+| Player | Track changes (ID, title, artist, length, album), play state changes, player actions from the UI, volume changes and who made them (below), Play requests, each queue read (items, which plays, where autoplay starts, source, chips, Related found) |
 | API (`api.rs`) | Config fetched: time, how much of the page was read, cookie count, client version, signed in, visitor ID; config dropped and why. Each request: body, then done with time for the config, reading cookies (count, SAPISID found), server, download and JSON parse, reply size, HTTP status, signed in per the config and per YouTube's answer; a warning when sign-in cookies were sent but YouTube answered signed out; refused requests with the start of YouTube's answer; parse results (shelves, chips, header; search filters, top result, results) and parse time |
 | UI (`app.js` `dlog`, the `debug_log` command) | Script start, DOMContentLoaded, start-up done; Home/Explore requested, answer time and draw time; failed commands, script errors and unhandled rejections |
 | Parser (`music.rs`) | Comments (count, sorts, comments, more), sections and items of a kind it doesn't know, with their keys, and shelves that ended up empty. Each raw `browse`, `search` and comments reply is also saved to `<cache folder>/debug-replies/` (one file per page, replaced each time) to compare against |
 | Performance (`perf.rs`) | Every 30 s: CPU, memory, video memory, disk read/write and threads, in total and per process (app, WebKitWebProcess, WebKitNetworkProcess); GPU busy and memory; free system memory |
 | Other | Signed in or out and where that came from (API config or engine page), account loaded, settings saved, MPRIS, Discord, lyric lookups: each source's result, score and the choice (not lyric text) |
+
+**Who changed the volume** (`js/volume-log.js`, debug builds only, run in the
+engine before YouTube Music's scripts): it wraps the `volume` and `muted`
+setters, which any script in the page has to use. Each change is a
+`Volume trace:` line with the old and new value, the place in the song, the
+volume YouTube's player reports, and who made it:
+
+- `by the app`: the slider, the speaker button, `Hub::keep_volume`, or
+  another program through MPRIS (an `MPRIS:` line comes first)
+- `by the page: …`: YouTube Music's own code, with the calling functions
+- `by no script: from outside the page (system audio)`: the web view took
+  over a change made to its stream by PipeWire/PulseAudio or a mixer
+
+On Linux an `Audio stream` line (`diag::audio_streams`, from `pactl`) follows
+each change from outside and each play state change. A new stream number
+means the web view opened a new stream, which starts at the volume the audio
+system remembers for the app; the same number with another volume means
+something changed it while it played.
+
+`Volume: putting back` marks when `keep_volume` undoes a change. Muting and
+unmuting within 50 ms isn't logged: YouTube's player does it all the time.
 
 Release builds have neither the Debug page nor the detailed log: they keep
 only the essential, redacted log (see "The log" above). CI builds release

@@ -93,6 +93,8 @@
       ?.closest('ytmusic-playlist-panel-video-wrapper-renderer'),
     quality: player?.getPlaybackQuality?.() || '',
     // An ad is playing: YouTube's player marks itself while it does.
-    ad: !!player?.classList?.contains('ad-showing')
+    ad: !!player?.classList?.contains('ad-showing'),
+    // Debug builds: who changed the volume since the last poll (js/volume-log.js).
+    volumeLog: globalThis.__ytmdVolumeLog?.() || []
   };
 })()

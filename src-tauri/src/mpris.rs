@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use tauri::{Url, WebviewWindow};
+use tauri::{Manager, Url, WebviewWindow};
 use tokio::sync::mpsc;
 use zbus::names::InterfaceName;
 use zbus::object_server::SignalEmitter;
@@ -499,7 +499,13 @@ impl Player {
     #[zbus(property)]
     fn set_volume(&mut self, volume: f64) {
         if volume.is_finite() {
-            self.command(&format!("if(v) v.volume={};", volume.clamp(0.0, 1.0)));
+            crate::debug!("MPRIS: another program set the volume to {:.3}%", volume * 100.0);
+            let volume = volume.clamp(0.0, 1.0);
+            // The new choice, or Hub::keep_volume would undo it.
+            if let Some(hub) = self.window.try_state::<Arc<crate::app::Hub>>() {
+                hub.set_volume(volume);
+            }
+            let _ = player::action(&self.window, "volume", Some(volume));
         }
     }
 
