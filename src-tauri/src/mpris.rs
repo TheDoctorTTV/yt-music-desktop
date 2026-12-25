@@ -500,12 +500,10 @@ impl Player {
     fn set_volume(&mut self, volume: f64) {
         if volume.is_finite() {
             crate::debug!("MPRIS: another program set the volume to {:.3}%", volume * 100.0);
-            let volume = volume.clamp(0.0, 1.0);
-            // The new choice, or Hub::keep_volume would undo it.
+            // Through the hub: it's the new choice, not for keep_volume to undo.
             if let Some(hub) = self.window.try_state::<Arc<crate::app::Hub>>() {
                 hub.set_volume(volume);
             }
-            let _ = player::action(&self.window, "volume", Some(volume));
         }
     }
 

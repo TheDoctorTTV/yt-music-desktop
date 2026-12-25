@@ -414,6 +414,20 @@ main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 40px 40px; }
 .check { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; cursor: pointer; }
 .check input { display: none; }
 .check:has(input:disabled) { opacity: .5; cursor: default; }
+/* A label's explanation (data-tip), shown above it while you point at it. */
+.check[data-tip] { position: relative; }
+.check[data-tip]::before {
+  content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 30; width: 270px;
+  padding: 9px 12px; border-radius: 10px; background: var(--deep); color: var(--text); border: 1px solid var(--line);
+  box-shadow: var(--shadow); font-size: 12px; line-height: 1.45; pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s;
+}
+.check[data-tip]:hover::before { opacity: 1; visibility: visible; transition-delay: .3s; }
+/* Narrow windows: so the last switch's fits beside the edge. */
+@media (max-width: 920px) { .check[data-tip]::before { width: 200px; } }
+/* Dimmed part by part, so the explanation stays readable. */
+.check[data-tip]:has(input:disabled) { opacity: 1; color: var(--faint); }
+.check[data-tip]:has(input:disabled) span { opacity: .5; }
 .check span {
   width: 17px; height: 17px; border-radius: 50%; background: var(--accent2); position: relative;
   box-shadow: var(--shadow); transition: background .15s; flex: none;
@@ -612,6 +626,7 @@ select option { background: var(--deep); }
   -webkit-appearance: none; appearance: none; flex: 1; height: 4px; border-radius: 4px; margin: 0; cursor: pointer;
   background: linear-gradient(to right, var(--accent) var(--p, 0%), rgba(255,255,255,.18) var(--p, 0%));
 }
+.range.boosted { --accent: #ffb454; }
 .range::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); opacity: 0; transition: opacity .15s;

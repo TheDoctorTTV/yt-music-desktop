@@ -7,9 +7,13 @@ new empty `[Unreleased]` above it.
 
 ## [2.0.0-beta7] - Unreleased
 
+### Added
+- Settings → General → Volume boost: lets the volume go up to 150%.
+
 ### Changed
 - The volume slider gives quiet volumes more room, so a low volume is easier
   to set exactly.
+- Settings: the note about leaving pre-releases is now a tooltip on the switch.
 
 ### Fixed
 - The purple Amethyst theme could show for a moment when the app started,

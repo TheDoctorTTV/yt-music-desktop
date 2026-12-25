@@ -258,7 +258,7 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   signs, dialogs' backdrop), `body.reduce-transparency` in `style.css`.
   It's for comfort and looks: measured on the Debug page, it doesn't lower
   video memory.
-- Settings (theme, sidebar side, Discord, volume, update channel and a
+- Settings (theme, sidebar side, Discord, volume, volume boost, update channel and a
   skipped update, Reduce motion and Reduce transparency) are saved in
   `settings.json` in the app's config folder.
 - **Volume is kept** (`Hub::keep_volume`): only the user changes it, with the
@@ -283,9 +283,25 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   The slider is 110 px wide; 0–5% volume gets about 40 of them instead of 5.
   Only the slider and the speaker icon use positions: settings, commands and
   MPRIS keep the real volume.
+- **Volume boost** (Settings → General, off by default; `volumeBoost`) lets the
+  volume go to 150% (`MAX_BOOST` in `settings.rs` and `app.js`), about +3.5 dB.
+  Not more: music is mastered close to full scale, so it would mostly distort.
+  The slider's end is then 150%, and its fill is orange above 100%. Switching
+  it off brings a volume above 100% back to 100%.
+  - A `<video>` stops at 100%, so the first time the volume goes above that,
+    `js/volume.js` sends its sound through a Web Audio gain. This can't be
+    undone until the engine page or its video is replaced, so the gain then
+    stays in use at every volume. Without the boost nothing is rerouted.
+  - WebKitGTK ignores the video's own volume once it's rerouted, so there the
+    gain is the whole volume; WebView2 multiplies the two, so there it's only
+    the part above 100%. `js/player.js` reports the total.
+  - While paused, rerouting waits until half a second into playing: PipeWire
+    gives a new stream the app's last volume, and the video's stream has to
+    set that to 100% first.
 - The Settings page uses the SmartHome app's layout: a centred title and
-  collapsible cards (Theme; General with the sidebar side and Discord Rich
-  Presence). Cards slide open and shut and remember which are open; the
+  collapsible cards (Theme; General with the sidebar side, Discord Rich
+  Presence, Volume boost and Pre-release updates). A switch's explanation is
+  a tooltip (`data-tip` on its label, drawn by `style.css`). Cards slide open and shut and remember which are open; the
   Sidebar dropdown is the same themed dropdown. Reduced motion turns the
   animations off.
 
@@ -820,7 +836,7 @@ releases), the platform and how it was installed, and when it last checked.
   a beta that's higher. It defaults to the running
   version's kind, so a beta checks pre-releases. On Linux it switches the
   package manager's repository instead (see Package repositories),
-  which works the same way. A note under the switch says how
+  which works the same way. The switch's tooltip says how
   to leave pre-releases: turn it off and wait for the next normal release, or
   install an older version from GitHub.
 - **When:** at startup and every 24 hours (looked at hourly, so a computer

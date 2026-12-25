@@ -56,6 +56,11 @@
   });
   const queueKey = queueItems.map((e) => e.data?.videoId || '?').join(',') +
     '|' + queueItems.findIndex((e) => e.hasAttribute('selected'));
+  // The video's volume, times what the volume boost adds above 100%
+  // (js/volume.js). While paused, a boost still waits for the song to play.
+  const boost = globalThis.__ytmdBoost;
+  const gain = boost?.gains.get(video)?.gain.value ?? (boost?.waiting.has(video) ? boost.wanted : 1);
+  const volume = (video?.volume ?? 1) * Math.max(1, gain);
   return {
     id, title: meta?.title || data.title || '',
     artist: meta?.artist || data.author || '', album: meta?.album || '', links,
@@ -68,7 +73,7 @@
     status: !video || video.ended ? 'Stopped' : video.paused ? 'Paused' : 'Playing',
     position: Number.isFinite(video?.currentTime) ? video.currentTime : 0,
     duration: Number.isFinite(video?.duration) ? video.duration : 0,
-    volume: video?.volume ?? 1, available: !!video && !!id,
+    volume, available: !!video && !!id,
     seeking: !!video?.seeking,
     // Meant to play but waiting for data (the start of a song, a slow
     // network): the UI shows a loading ring. YouTube's state 3 is buffering.

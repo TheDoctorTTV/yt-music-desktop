@@ -161,6 +161,7 @@ function applySettings() {
   $("#theme-name").textContent = THEMES.find(([id]) => id === settings.theme)?.[1] ?? "";
   $("#set-sidebar").value = settings.sidebar;
   $("#set-discord").checked = settings.discord;
+  $("#set-volume-boost").checked = !!settings.volumeBoost;
   renderChannel();
   $("#set-reduce-motion").checked = !!settings.reduceMotion;
   $("#set-reduce-transparency").checked = !!settings.reduceTransparency;
@@ -204,6 +205,13 @@ function wireSettings() {
   $$(".select-wrap select").forEach(enhanceSelect);
   $("#set-sidebar").addEventListener("change", (e) => saveSettings({ sidebar: e.target.value }));
   $("#set-discord").addEventListener("change", (e) => saveSettings({ discord: e.target.checked }));
+  $("#set-volume-boost").addEventListener("change", async (e) => {
+    const volume = player?.volume ?? 1;
+    await saveSettings({ volumeBoost: e.target.checked });
+    // Same volume, new scale (also when the slider has the focus).
+    $("#volume").value = String(toPosition(volume));
+    drawVolumeSlider();
+  });
   $("#set-reduce-motion").addEventListener("change", (e) => saveSettings({ reduceMotion: e.target.checked }));
   $("#set-reduce-transparency").addEventListener("change", (e) => saveSettings({ reduceTransparency: e.target.checked }));
   systemReduceMotion.addEventListener("change", applySettings);
@@ -1217,9 +1225,21 @@ function showPlayState(status, quiet) {
 
 // The volume slider is curved: hearing isn't linear, so quiet volumes get
 // more of the slider (0-5% volume is its first third). Same curve as
-// PipeWire's mixer. `position` is the handle's place, 0 to 1.
-const toVolume = (position) => position ** 3;
-const toPosition = (volume) => Math.cbrt(volume);
+// PipeWire's mixer. `position` is the handle's place, 0 to 1; its end is
+// 100%, or 150% with the volume boost on (settings.rs MAX_BOOST).
+const MAX_BOOST = 1.5;
+const maxVolume = () => (settings.volumeBoost ? MAX_BOOST : 1);
+const toVolume = (position) => maxVolume() * position ** 3;
+const toPosition = (volume) => Math.min(1, Math.cbrt(volume / maxVolume()));
+
+/** The slider's fill (another colour above 100%) and its tooltip. */
+function drawVolumeSlider() {
+  const vol = $("#volume");
+  const percent = Math.round(toVolume(Number(vol.value)) * 100);
+  setFill(vol);
+  vol.classList.toggle("boosted", percent > 100);
+  vol.title = `Volume: ${percent}%`;
+}
 
 /** The speaker shows the level: muted (✕), one wave below half, two from
     half up. The waves grow and fade (CSS on data-level) instead of the
@@ -1391,7 +1411,7 @@ function renderPlayer(s) {
   const vol = $("#volume");
   if (document.activeElement !== vol) {
     vol.value = String(toPosition(s.volume ?? 1));
-    setFill(vol);
+    drawVolumeSlider();
   }
 }
 
@@ -1454,7 +1474,7 @@ function wirePlayer() {
   const vol = $("#volume");
   let last = 0;
   vol.addEventListener("input", () => {
-    setFill(vol);
+    drawVolumeSlider();
     drawVolumeIcon(Number(vol.value));
     const now = Date.now();
     if (now - last > 80) { last = now; call("player_command", { action: "volume", value: toVolume(Number(vol.value)) }); }
