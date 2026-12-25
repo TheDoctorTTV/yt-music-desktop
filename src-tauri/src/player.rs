@@ -4,8 +4,6 @@
 use serde::{Deserialize, Serialize};
 use tauri::{Url, WebviewWindow};
 
-const VOLUME_JS: &str = include_str!("../js/volume.js");
-
 pub const HOME: &str = "https://music.youtube.com";
 
 /// One snapshot from js/player.js. Missing fields fall back to `Default`.
@@ -178,7 +176,7 @@ pub const TOGGLE_JS: &str = concat!(
 );
 
 /// A player control from the custom UI, run in the engine page.
-/// `value` is seconds for "seek", 0..1.5 for "volume", and an index for
+/// `value` is seconds for "seek", 0..1 for "volume", and an index for
 /// "queue_play" (Up next item) and "queue_chip" (Up next filter chip).
 /// "dismiss" empties the queue and stops, as YouTube Music's own close does.
 /// Repeat, shuffle and like press YouTube Music's own buttons, so its
@@ -195,12 +193,18 @@ pub fn action(engine: &WebviewWindow, name: &str, value: Option<f64>) -> Result<
             "if(v && Number.isFinite(v.duration)) v.currentTime=Math.min(Math.max({},0),v.duration);",
             number()?
         ),
-        // js/volume.js: the video's own volume, and a Web Audio gain for the
-        // volume boost. Only WebView2 applies the first to the second.
+        // Through YouTube's player too, so its own volume setting follows;
+        // then the video itself, for the exact value. __ytmdVolumeBy tells
+        // js/volume-log.js (debug builds) that the app is asking.
+        // Unmuting raises YouTube's volume to at least 5%, and it applies
+        // that to the video later on: only when muted, and before setVolume.
+        // setVolume takes whole percentages: at least 1, so a very low volume
+        // isn't rounded down to silence.
         "volume" => format!(
-            "const x={}, elementCounts={}; {VOLUME_JS}",
-            number()?.clamp(0.0, crate::settings::MAX_BOOST),
-            cfg!(windows)
+            "const x={}; globalThis.__ytmdVolumeBy='the app'; \
+             try {{ if(p?.setVolume) {{ if(x>0 && p.isMuted?.()) p.unMute?.(); p.setVolume(x>0 ? Math.max(1,Math.round(x*100)) : 0); }} if(v) v.volume=x; }} \
+             finally {{ globalThis.__ytmdVolumeBy=''; }}",
+            number()?.clamp(0.0, 1.0)
         ),
         "repeat" => "document.querySelector('ytmusic-player-bar .repeat')?.click();".to_string(),
         "shuffle" => "document.querySelector('ytmusic-player-bar .shuffle')?.click();".to_string(),

@@ -318,6 +318,15 @@ impl Play {
             && ok(&self.params)
     }
 
+    /// For the log: "song X, playlist Y, params Z", what there is of it.
+    pub fn describe(&self) -> String {
+        [("song", &self.video_id), ("playlist", &self.playlist_id), ("params", &self.params)]
+            .iter()
+            .filter_map(|(name, value)| value.as_ref().map(|v| format!("{name} {v}")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     /// The endpoint YouTube Music's own player understands.
     pub fn endpoint(&self) -> Value {
         let mut inner = serde_json::Map::new();
@@ -853,7 +862,8 @@ fn header(data: &Value, browse_id: &str) -> Option<Header> {
             .filter_map(|i| i.get("menuNavigationItemRenderer"))
             .find(|i| str_at(i, "/icon/iconType") == Some("MUSIC_SHUFFLE"))
             .and_then(|i| i.get("navigationEndpoint"))
-            .and_then(play);
+            .and_then(play)
+            .or_else(|| shuffle_button(data, buttons));
     }
     // Artist: Play (shuffle) and Radio, subscriber and listener counts.
     if kind == "artist" {
@@ -879,11 +889,36 @@ fn header(data: &Value, browse_id: &str) -> Option<Header> {
     Some(header)
 }
 
+/// What a playlist page's own shuffle button plays. The button only names a
+/// command by its key; the command itself (a watchPlaylistEndpoint with the
+/// shuffle params) is in the reply's entity updates.
+fn shuffle_button(data: &Value, buttons: &[Value]) -> Option<Play> {
+    let button = buttons
+        .iter()
+        .filter_map(|b| b.get("toggleButtonRenderer"))
+        .find(|b| str_at(b, "/defaultIcon/iconType") == Some("MUSIC_SHUFFLE"))?;
+    // "default" switches shuffle on, "toggled" switches it off again.
+    let key = find_key(button.get("defaultServiceEndpoint")?, "commandEntityKey")?.as_str()?;
+    let command = data
+        .pointer("/frameworkUpdates/entityBatchUpdate/mutations")?
+        .as_array()?
+        .iter()
+        .find(|m| str_at(m, "/entityKey") == Some(key))?;
+    let endpoint = find_key(command, "watchPlaylistEndpoint")?;
+    let get = |k: &str| endpoint.get(k).and_then(Value::as_str).map(String::from);
+    // Without params it would play in order.
+    let found = Play { video_id: None, playlist_id: Some(get("playlistId")?), params: Some(get("params")?) };
+    found.is_valid().then_some(found)
+}
+
 // ------------------------------------------------------------------ pages
 
 /// A watchPlaylistEndpoint's params for "Shuffle play" (what YouTube
-/// Music's own menu item sends).
+/// Music's own menu items send), for pages that don't have them: people's
+/// playlists and albums, and the ones YouTube makes (IDs starting with RD).
+/// With the first, YouTube answers an RD playlist with an empty queue.
 const SHUFFLE_PARAMS: &str = "wAEB8gECKAE%3D";
+const SHUFFLE_PARAMS_RD: &str = "wAEB8gECGAE%3D";
 
 /// A browse reply as a page: Home, Explore, a category, an album, a playlist
 /// or an artist.
@@ -932,15 +967,19 @@ pub fn page(data: &Value, browse_id: &str) -> Page {
                 .filter(Play::is_valid);
         }
     }
-    // No Shuffle play in the menu (your own playlists): YouTube Music's
-    // shuffle is the same playlist with these params.
+    // Neither a Shuffle play menu item nor a shuffle button: YouTube
+    // Music's shuffle is the same playlist with these params.
     if let Some(header) = page.header.as_mut() {
         if header.shuffle.is_none() && matches!(header.kind.as_str(), "album" | "playlist") {
             header.shuffle = header
                 .play
                 .as_ref()
                 .and_then(|p| p.playlist_id.clone())
-                .map(|id| Play { video_id: None, playlist_id: Some(id), params: Some(SHUFFLE_PARAMS.into()) })
+                .map(|id| {
+                    let params = if id.starts_with("RD") { SHUFFLE_PARAMS_RD } else { SHUFFLE_PARAMS };
+                    crate::note!("Shuffle: {browse_id} doesn't say how, using {params}");
+                    Play { video_id: None, playlist_id: Some(id), params: Some(params.into()) }
+                })
                 .filter(Play::is_valid);
         }
     }

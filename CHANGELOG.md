@@ -7,9 +7,6 @@ new empty `[Unreleased]` above it.
 
 ## [2.0.0-beta7] - Unreleased
 
-### Added
-- Settings → General → Volume boost: lets the volume go up to 150%.
-
 ### Changed
 - The volume slider gives quiet volumes more room, so a low volume is easier
   to set exactly.
@@ -22,6 +19,8 @@ new empty `[Unreleased]` above it.
   when the app started.
 - The volume could change on its own during a song, mostly from below 5% up
   to 5%, and stay there.
+- The Shuffle button did nothing on playlists made by YouTube, such as
+  Christmas Hits.
 
 ## [2.0.0-beta6] - 2026-12-23
 

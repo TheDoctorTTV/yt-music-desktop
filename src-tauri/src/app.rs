@@ -185,7 +185,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         set_log_file(app, true);
     }
     let discord_on = store.get().discord;
-    let volume = Volume::new(store.get().volume, store.get().max_volume());
+    let volume = store.get().volume;
     let saved = store.get();
     let (red, green, blue) = saved.background();
     // Runs before the page is parsed; the script in index.html's <head> uses
@@ -345,11 +345,54 @@ impl Resume {
     const SKIP_WINDOW: Duration = Duration::from_secs(5);
 }
 
+/// What Hub::check_play knows about the last thing asked to play.
+#[derive(Default)]
+struct Asked {
+    /// The song and queue in the engine, as of the last snapshot.
+    song: String,
+    queue: String,
+    waiting: Option<Waiting>,
+}
+
+/// Asked to play, nothing started yet.
+struct Waiting {
+    /// What was asked for, for the log.
+    what: String,
+    at: Instant,
+    /// The song and queue in the engine at the time.
+    song: String,
+    queue: String,
+}
+
+impl Asked {
+    /// A slow start takes a few seconds; after this long it isn't coming.
+    const GIVE_UP: Duration = Duration::from_secs(10);
+
+    fn play(&mut self, what: String) {
+        self.waiting = Some(Waiting { what, at: Instant::now(), song: self.song.clone(), queue: self.queue.clone() });
+    }
+
+    /// What was asked for, once, if it still hasn't started.
+    fn check(&mut self, state: &PlayerState) -> Option<String> {
+        self.song = state.id.clone();
+        self.queue = state.queue_key.clone();
+        let w = self.waiting.as_ref()?;
+        let waited = w.at.elapsed();
+        // Another song, or the same one from its beginning or in a new queue
+        // (a mix of it). An empty queue's key starts with "|". An ad comes first.
+        let new_queue = state.queue_key != w.queue && !state.queue_key.starts_with('|');
+        let same_again = state.status == "Playing" && (new_queue || state.position < waited.as_secs_f64() + 1.0);
+        if state.ad || (!state.id.is_empty() && (state.id != w.song || same_again)) {
+            self.waiting = None;
+            return None;
+        }
+        (waited >= Self::GIVE_UP).then(|| self.waiting.take().map(|w| w.what)).flatten()
+    }
+}
+
 /// The volume Hub::keep_volume keeps.
 struct Volume {
     wanted: f64,
-    /// 1, or more with the volume boost on (Settings::max_volume).
-    max: f64,
     /// When it was last put back.
     last_applied: Option<Instant>,
     /// Changed since it was last saved (when).
@@ -366,14 +409,12 @@ impl Volume {
     /// After a new choice, snapshots are ignored this long.
     const QUIET: Duration = Duration::from_millis(1200);
 
-    fn new(wanted: f64, max: f64) -> Self {
-        Self { wanted, max, last_applied: None, unsaved: None, quiet_until: Instant::now() }
+    fn new(wanted: f64) -> Self {
+        Self { wanted, last_applied: None, unsaved: None, quiet_until: Instant::now() }
     }
 
     /// Chosen by the user: the slider, the speaker button or MPRIS.
-    /// Returns it within what's allowed.
-    fn chosen(&mut self, volume: f64) -> f64 {
-        let volume = volume.clamp(0.0, self.max);
+    fn chosen(&mut self, volume: f64) {
         let now = Instant::now();
         if (volume - self.wanted).abs() > f64::EPSILON {
             self.wanted = volume;
@@ -381,7 +422,6 @@ impl Volume {
         }
         // Snapshots taken before the engine got it still show the old one.
         self.quiet_until = now + Self::QUIET;
-        volume
     }
 
     /// The engine has the wanted volume. PipeWire and PulseAudio store
@@ -455,6 +495,8 @@ pub struct Hub {
     pub ad: AtomicBool,
     /// A song skipped to while playing that should start (Hub::keep_playing).
     resume: Mutex<Resume>,
+    /// The last thing asked to play, until it starts (Hub::check_play).
+    asked: Mutex<Asked>,
     /// Poll the engine faster until then (Hub::hurry).
     fast_until: Mutex<Instant>,
     #[cfg(target_os = "linux")]
@@ -468,7 +510,7 @@ pub struct Hub {
 }
 
 impl Hub {
-    fn new(engine: WebviewWindow, main: WebviewWindow, cache: PathBuf, discord_on: bool, volume: Volume, api: Arc<Api>) -> Self {
+    fn new(engine: WebviewWindow, main: WebviewWindow, cache: PathBuf, discord_on: bool, volume: f64, api: Arc<Api>) -> Self {
         #[cfg(not(target_os = "linux"))]
         let _ = &cache;
         Self {
@@ -490,10 +532,11 @@ impl Hub {
             seen: Mutex::new(Seen::default()),
             queue: Arc::new(Mutex::new(QueueState::default())),
             dismissed: Mutex::new(None),
-            volume: Mutex::new(volume),
+            volume: Mutex::new(Volume::new(volume)),
             audio_fixes: Mutex::new(HashMap::new()),
             ad: AtomicBool::new(false),
             resume: Mutex::new(Resume::default()),
+            asked: Mutex::new(Asked::default()),
             fast_until: Mutex::new(Instant::now()),
         }
     }
@@ -502,21 +545,7 @@ impl Hub {
     /// program through MPRIS.
     pub fn set_volume(&self, volume: f64) {
         if volume.is_finite() {
-            let volume = self.volume.lock().unwrap().chosen(volume);
-            let _ = player::action(&self.engine, "volume", Some(volume));
-        }
-    }
-
-    /// The volume boost was switched on or off: off brings a volume above
-    /// 100% back to 100%.
-    pub fn set_max_volume(&self, max: f64) {
-        let wanted = {
-            let mut v = self.volume.lock().unwrap();
-            v.max = max;
-            v.wanted
-        };
-        if wanted > max {
-            self.set_volume(max);
+            self.volume.lock().unwrap().chosen(volume.clamp(0.0, 1.0));
         }
     }
 
@@ -639,8 +668,23 @@ impl Hub {
         }
     }
 
+    /// The engine was asked to play something (commands::play).
+    pub fn asked_to_play(&self, what: String) {
+        self.asked.lock().unwrap().play(what);
+    }
+
+    /// YouTube Music doesn't say when it can't play what it was asked for:
+    /// nothing happens. The log says so instead.
+    fn check_play(&self, state: &PlayerState) {
+        if let Some(what) = self.asked.lock().unwrap().check(state) {
+            let songs = self.queue.lock().unwrap().queue.items.len();
+            crate::warn!("Play: nothing started after {} s ({what}); {songs} songs in the queue", Asked::GIVE_UP.as_secs());
+        }
+    }
+
     /// The player bar's ✕: hide the current song until another plays.
     pub fn dismiss(&self) {
+        self.asked.lock().unwrap().waiting = None;
         crate::note!("Player closed: hiding the current song until another plays");
         *self.dismissed.lock().unwrap() = Some(Dismissed { id: None, at: Instant::now() });
     }
@@ -740,6 +784,7 @@ impl Hub {
             self.keep_volume(&state);
             self.keep_audio_only(&state);
             self.keep_playing(&state);
+            self.check_play(&state);
             state.links.retain(|l| crate::music::valid_id(&l.browse_id));
         }
         if self.hide_dismissed(&state) {
@@ -963,7 +1008,7 @@ mod tests {
 
     #[test]
     fn volume_is_put_back_when_the_engine_changes_it() {
-        let mut v = Volume::new(0.02, 1.0);
+        let mut v = Volume::new(0.02);
         // A new song at YouTube Music's 100%: the chosen 2% goes back.
         assert_eq!(v.check(1.0), (Some(0.02), None));
         // Not again straight away while it lands.
@@ -982,28 +1027,17 @@ mod tests {
     #[test]
     fn a_volume_rounded_by_the_system_is_left_alone() {
         // As the engine reported 5% and 1%.
-        assert_eq!(Volume::new(0.05, 1.0).check(0.05000205710530281).0, None);
-        assert_eq!(Volume::new(0.01, 1.0).check(0.009999356232583523).0, None);
-        assert_eq!(Volume::new(0.0, 1.0).check(0.0).0, None);
+        assert_eq!(Volume::new(0.05).check(0.05000205710530281).0, None);
+        assert_eq!(Volume::new(0.01).check(0.009999356232583523).0, None);
+        assert_eq!(Volume::new(0.0).check(0.0).0, None);
     }
 
     #[test]
     fn a_slider_change_is_not_undone_by_an_old_snapshot() {
-        let mut v = Volume::new(0.3, 1.0);
+        let mut v = Volume::new(0.3);
         v.chosen(0.8);
         // The engine still shows the old value: left alone.
         assert_eq!(v.check(0.3).0, None);
         assert_eq!(v.wanted, 0.8);
-    }
-
-    #[test]
-    fn only_the_boost_allows_more_than_100_percent() {
-        assert_eq!(Volume::new(0.5, 1.0).chosen(1.4), 1.0);
-        let mut v = Volume::new(0.5, settings::MAX_BOOST);
-        assert_eq!(v.chosen(1.4), 1.4);
-        assert_eq!(v.chosen(9.0), 1.5);
-        // The engine lost the boost (a new video): put back.
-        v.quiet_until = Instant::now();
-        assert_eq!(v.check(1.0).0, Some(1.5));
     }
 }

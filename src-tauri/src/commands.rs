@@ -55,18 +55,12 @@ pub fn engine_status(hub: State<'_, Arc<Hub>>) -> EngineStatus {
     hub.status()
 }
 
-/// play, pause, toggle, next, previous, seek (seconds), volume (0..1, or 1.5 with
-/// the volume boost on).
+/// play, pause, toggle, next, previous, seek (seconds), volume (0..1).
 #[tauri::command]
 pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f64>) -> Result<(), String> {
     // Ads are played, not skipped: no seeking or skipping while one plays.
     if hub.ad.load(std::sync::atomic::Ordering::SeqCst) && matches!(action.as_str(), "seek" | "next" | "previous") {
         return Err("Not during an ad".into());
-    }
-    if action == "volume" {
-        hub.set_volume(value.ok_or("volume needs a number")?);
-        hub.hurry();
-        return Ok(());
     }
     player::action(&hub.engine, &action, value)?;
     hub.hurry();
@@ -75,6 +69,11 @@ pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f6
     }
     if action == "next" || action == "previous" {
         hub.skipped();
+    }
+    if action == "volume" {
+        if let Some(volume) = value {
+            hub.set_volume(volume);
+        }
     }
     Ok(())
 }
@@ -260,7 +259,9 @@ pub fn get_queue(hub: State<'_, Arc<Hub>>) -> music::Queue {
 #[tauri::command]
 pub fn play(hub: State<'_, Arc<Hub>>, what: Play) -> Result<(), String> {
     hub.hurry();
-    crate::api::play(&hub.engine, &what)
+    crate::api::play(&hub.engine, &what)?;
+    hub.asked_to_play(what.describe());
+    Ok(())
 }
 
 #[tauri::command]
@@ -276,7 +277,6 @@ pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<
     let before = store.get().save_log;
     let saved = store.set(settings)?;
     hub.set_discord(saved.discord);
-    hub.set_max_volume(saved.max_volume());
     // Only debug builds have the switch (and ever write a file).
     if crate::log::DEBUG_BUILD && saved.save_log != before {
         crate::app::set_log_file(&app, saved.save_log);

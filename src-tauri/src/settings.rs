@@ -20,11 +20,6 @@ pub const THEMES: [(&str, u32); 10] = [
     ("midnight", 0x0a1426),
 ];
 
-/// The highest volume with the volume boost on: 150% (+3.5 dB). Music is
-/// mastered close to full scale, so much more would mostly distort. The same
-/// number is in ui/app.js (MAX_BOOST).
-pub const MAX_BOOST: f64 = 1.5;
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -34,11 +29,9 @@ pub struct Settings {
     pub sidebar: String,
     /// Discord Rich Presence on or off.
     pub discord: bool,
-    /// Player volume, 0 to 1 (to MAX_BOOST with `volume_boost`). YouTube Music changes it on its own (100%
+    /// Player volume, 0 to 1. YouTube Music changes it on its own (100%
     /// for each new song), so app.rs keeps it (Hub::keep_volume).
     pub volume: f64,
-    /// Lets the volume go above 100% (js/volume.js).
-    pub volume_boost: bool,
     /// Update channel: false = releases only, true = pre-releases too.
     /// Defaults to the running version's kind (a beta checks pre-releases).
     /// Not used on Linux: there it's the package manager's (channel.rs).
@@ -62,7 +55,6 @@ impl Default for Settings {
             sidebar: "left".into(),
             discord: false,
             volume: 1.0,
-            volume_boost: false,
             update_prerelease: crate::updates::running_prerelease(),
             update_skipped: String::new(),
             save_log: false,
@@ -79,11 +71,6 @@ impl Settings {
         ((rgb >> 16) as u8, (rgb >> 8) as u8, *rgb as u8)
     }
 
-    /// The highest volume allowed.
-    pub fn max_volume(&self) -> f64 {
-        if self.volume_boost { MAX_BOOST } else { 1.0 }
-    }
-
     /// Unknown values (from an older or hand-edited file) fall back to the defaults.
     fn cleaned(mut self) -> Self {
         let defaults = Self::default();
@@ -93,7 +80,7 @@ impl Settings {
         if self.sidebar != "left" && self.sidebar != "right" {
             self.sidebar = defaults.sidebar;
         }
-        self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, self.max_volume()) } else { defaults.volume };
+        self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { defaults.volume };
         self
     }
 }

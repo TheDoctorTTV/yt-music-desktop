@@ -433,7 +433,7 @@ pub fn play(engine: &WebviewWindow, what: &Play) -> Result<(), String> {
     if !what.is_valid() {
         return Err("Nothing to play".into());
     }
-    crate::note!("Play {:?} {:?}", what.video_id, what.playlist_id);
+    crate::note!("Play {}", what.describe());
     engine
         .eval(format!("{PLAY_JS}\n__ytmdPlay({})", what.endpoint()))
         .map_err(|e| e.to_string())
