@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Icons: Tabler Icons (outline), MIT license, (c) 2020-2026 Paweł Kuna,
+       https://github.com/tabler/tabler-icons. Drawn by app.js into [data-icon]. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Music Desktop</title>
+  <!-- The saved theme and sidebar side (set by app.rs), before anything is
+       drawn. Settings only load later, in app.js. -->
+  <script>
+    document.documentElement.dataset.theme = window.__THEME__ || "amethyst";
+    document.documentElement.dataset.side = window.__SIDEBAR__ || "left";
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <!-- ------------------------------------------------ main sidebar -->
+    <nav class="nav">
+      <div class="brand">
+        <img class="brand-icon" src="icon.png" alt="">
+        <div>
+          <div class="brand-name">YT Music</div>
+          <div class="ver" id="version"></div>
+        </div>
+      </div>
+      <div class="tabs" id="tabs">
+        <div class="nav-ind" id="nav-ind"></div>
+        <button class="nav-item active" data-page="home"><span class="ni-icon" data-icon="home"></span>Home</button>
+        <button class="nav-item" data-page="explore"><span class="ni-icon" data-icon="compass"></span>Explore</button>
+        <button class="nav-item" data-page="history"><span class="ni-icon" data-icon="history"></span>History</button>
+        <button class="nav-item" data-page="library"><span class="ni-icon" data-icon="bookmark"></span>Library</button>
+        <div class="nav-spacer"></div>
+        <button class="nav-item" data-page="settings"><span class="ni-icon" data-icon="settings"></span>Settings</button>
+        <button class="nav-item" data-page="about"><span class="ni-icon" data-icon="info"></span>About</button>
+        <button class="nav-item" data-page="debug" hidden><span class="ni-icon" data-icon="bug"></span>Debug</button>
+      </div>
+      <!-- Account: a Sign in button, or once signed in your photo and name;
+           clicking that opens a small menu with Sign out. -->
+      <div class="account" id="account">
+        <button class="btn primary sign-in" id="sign-in" hidden>Sign in</button>
+        <div class="me" id="me" hidden>
+          <div class="me-menu" id="me-menu" hidden>
+            <button class="btn outline" id="sign-out">Sign out</button>
+          </div>
+          <button class="me-btn" id="me-btn" aria-haspopup="true" aria-expanded="false">
+            <span class="me-photo" id="me-photo"></span>
+            <span class="me-text"><span class="me-name" id="me-name"></span><span class="me-handle" id="me-handle"></span></span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <main id="main">
+      <!-- ------------------------------------------------ header
+           Always at the top, as in YouTube Music: the search box, with
+           suggestions while typing. Results open in the view page. -->
+      <header class="topbar">
+        <form class="search" id="search" role="search" autocomplete="off">
+          <span class="search-icon" data-icon="search"></span>
+          <input class="search-input" id="search-input" type="text" spellcheck="false" maxlength="200"
+                 placeholder="Search songs, albums, artists, podcasts" aria-label="Search"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-suggest">
+          <button type="button" class="search-clear" id="search-clear" title="Clear" data-icon="x" hidden></button>
+          <div class="search-suggest" id="search-suggest" role="listbox" hidden></div>
+        </form>
+      </header>
+
+      <!-- ------------------------------------------------ home -->
+      <section class="page active" id="page-home">
+        <div class="banner">
+          <h2>Home</h2>
+          <button class="btn outline small banner-btn" data-refresh="home"><span data-icon="refresh"></span>Refresh</button>
+        </div>
+        <div class="chips" id="home-chips"></div>
+        <div class="feed" id="home-feed"></div>
+      </section>
+
+      <!-- ------------------------------------------------ explore -->
+      <section class="page" id="page-explore">
+        <div class="banner">
+          <h2>Explore</h2>
+          <button class="btn outline small banner-btn" data-refresh="explore"><span data-icon="refresh"></span>Refresh</button>
+        </div>
+        <div class="feed" id="explore-feed"></div>
+      </section>
+
+      <!-- ------------------------------------------------ history (signed in) -->
+      <section class="page" id="page-history">
+        <div class="banner">
+          <h2>History</h2>
+          <button class="btn outline small banner-btn" data-refresh="history"><span data-icon="refresh"></span>Refresh</button>
+        </div>
+        <div class="feed" id="history-feed"></div>
+      </section>
+
+      <!-- ------------------------------------------------ library (signed in)
+           YouTube Music's own chips (Playlists, Songs, Albums…) and Sort by. -->
+      <section class="page" id="page-library">
+        <div class="banner">
+          <h2>Library</h2>
+          <button class="btn outline small banner-btn" data-refresh="library"><span data-icon="refresh"></span>Refresh</button>
+        </div>
+        <div class="library-bar">
+          <div class="chips" id="library-chips"></div>
+          <div class="library-sort" id="library-sort"></div>
+        </div>
+        <div class="feed" id="library-feed"></div>
+      </section>
+
+      <!-- ------------------------------------------------ album, playlist, artist, category, search results
+           Opened from a cover, a link, a "More" button or the search box; not in the sidebar. -->
+      <section class="page" id="page-view">
+        <div class="view-bar">
+          <button class="btn outline small" id="view-back"><span data-icon="arrow-left"></span>Back</button>
+        </div>
+        <div id="view-body"></div>
+      </section>
+
+      <!-- ------------------------------------------------ settings -->
+      <section class="page" id="page-settings">
+        <div class="section-head"><h2>Settings</h2></div>
+        <div class="body">
+          <!-- Each section is a <details> card (layout from the SmartHome app);
+               app.js animates them and remembers which are open. -->
+          <details class="card" data-card="theme">
+            <summary><span>Theme</span><span class="sum-val" id="theme-name"></span></summary>
+            <div class="card-body">
+              <div class="theme-grid" id="theme-grid"></div>
+            </div>
+          </details>
+
+          <details class="card" data-card="general" open>
+            <summary><span>General</span></summary>
+            <div class="card-body">
+              <div class="form-grid narrow">
+                <div class="field"><label for="set-sidebar">Sidebar</label>
+                  <div class="select-wrap"><select class="input" id="set-sidebar">
+                    <option value="left">Left</option><option value="right">Right</option>
+                  </select></div>
+                </div>
+              </div>
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="set-discord"><span></span>Discord Rich Presence</label>
+                <label class="check" data-tip="Pre-releases can't be downgraded in the app. To leave them, turn this off and wait for the next normal release, or install an older version yourself from GitHub."><input type="checkbox" id="set-prerelease"><span></span>Pre-release updates</label>
+              </div>
+              <!-- Linux: why the switch is off, or what happens after switching (renderChannel). -->
+              <p class="hint" id="channel-note" hidden></p>
+            </div>
+          </details>
+
+          <details class="card" data-card="accessibility">
+            <summary><span>Accessibility</span></summary>
+            <div class="card-body">
+              <div class="checks stack">
+                <label class="check"><input type="checkbox" id="set-reduce-motion"><span></span>Reduce motion</label>
+                <label class="check"><input type="checkbox" id="set-reduce-transparency"><span></span>Reduce transparency</label>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ about -->
+      <section class="page" id="page-about">
+        <div class="about">
+          <img class="about-icon" src="icon.png" alt="">
+          <h2>YouTube Music Desktop</h2>
+          <p class="muted">An unofficial YouTube Music app with its own interface.</p>
+          <!-- The update status (checkUpdates in app.js), with GitHub beside it. -->
+          <div class="about-ver">
+            <span class="status-pill" id="update-pill"><i></i><span id="about-version"></span></span>
+            <button class="gh-btn" title="GitHub" aria-label="GitHub" data-icon="github"
+                    data-link="https://github.com/TheDoctorTTV/yt-music-desktop"></button>
+          </div>
+          <div class="info-card">
+            <div><span>Platform</span><span id="about-platform">—</span></div>
+            <div><span>Last checked</span><span id="about-checked">Never</span></div>
+          </div>
+          <!-- Install progress and "can't install here" note; hidden while both are. -->
+          <div class="update-card">
+            <div class="progress" id="upd-progress" hidden>
+              <div class="bar"><i id="upd-bar"></i></div>
+              <span id="upd-progress-text"></span>
+            </div>
+            <p class="upd-note" id="upd-note" hidden></p>
+          </div>
+          <!-- One button for updates: "Check for updates" or "Update"
+               (renderUpdateButton). The channel is picked in Settings →
+               General → Pre-release updates. -->
+          <div class="row-buttons center">
+            <button class="btn outline" id="btn-releases">Release notes</button>
+            <button class="btn secondary" id="btn-updates">Check for updates</button>
+          </div>
+          <p class="fine">Icons: Tabler Icons (MIT). Not affiliated with Google or YouTube.</p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ debug (debug builds only) -->
+      <section class="page" id="page-debug">
+        <div class="banner"><h2>Debug</h2><span class="status-pill"><i class="warn"></i><span>Debug build</span></span></div>
+        <div class="body wide">
+          <div class="sub">ENGINE</div>
+          <div class="row-buttons">
+            <button class="btn secondary" data-engine="show">Show engine window</button>
+            <button class="btn secondary" data-engine="reload">Reload engine</button>
+          </div>
+          <div class="sub">PERFORMANCE</div>
+          <!-- Every 5 s from perf.rs: the app and its web view processes. -->
+          <div class="perf" id="perf"><p class="muted">Waiting for the first sample…</p></div>
+          <div class="sub">LOG FILE</div>
+          <!-- Saves every log line to <cache folder>/logs/, one file per run
+               (the last 10 are kept). Remembered between runs. -->
+          <div class="log-file">
+            <label class="check"><input type="checkbox" id="set-save-log"><span></span>Save the log to a file</label>
+            <span class="log-path" id="log-path"></span>
+            <button class="btn outline small" id="open-logs"><span data-icon="folder"></span>Open log folder</button>
+          </div>
+          <div class="sub">CONSOLE</div>
+          <div class="console" id="console"></div>
+          <div class="actions">
+            <label class="check"><input type="checkbox" id="console-follow" checked><span></span>Follow new lines</label>
+            <button class="btn outline" id="console-clear">Clear view</button>
+            <button class="btn primary" id="console-copy">Copy all</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ------------------------------------------------ now playing
+       Opened with the player bar's ⌃ button (or its cover): the big cover
+       on the left, and YouTube Music's tabs on the right. It covers the
+       sidebar and the page; the player bar stays below it. -->
+  <section class="now" id="now" hidden>
+    <div class="now-art">
+      <div class="now-cover" id="now-cover"><span data-icon="music"></span><span class="now-flash" id="now-flash" aria-hidden="true"></span><span class="now-loading" aria-hidden="true"><svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="19"/></svg></span></div>
+    </div>
+    <aside class="now-side">
+      <div class="now-tabs" id="now-tabs" role="tablist">
+        <button class="now-tab active" role="tab" data-tab="upnext">Up next</button>
+        <button class="now-tab" role="tab" data-tab="lyrics">Lyrics</button>
+        <button class="now-tab" role="tab" data-tab="comments">Comments</button>
+        <button class="now-tab" role="tab" data-tab="related">Related</button>
+        <span class="now-tab-ind" id="now-tab-ind"></span>
+      </div>
+      <div class="now-body" id="now-body"></div>
+    </aside>
+  </section>
+
+  <!-- ------------------------------------------------ player bar
+       Left: the song, with like/dislike when signed in. Middle: playback.
+       Right, as in YouTube Music: volume, repeat, shuffle, Now playing. -->
+  <footer class="player" id="player">
+    <div class="np">
+      <button class="np-art" id="np-art" title="Open the player"><span data-icon="music"></span></button>
+      <div class="np-text">
+        <div class="np-title"><span class="np-ad" id="np-ad" hidden>Ad</span><span id="np-title">Nothing playing</span></div>
+        <div class="np-artist runs" id="np-artist"></div>
+      </div>
+      <div class="np-like" id="np-like" hidden>
+        <button class="ctl small" id="btn-like" title="Like" data-icon="thumb-up"></button>
+        <button class="ctl small" id="btn-dislike" title="Dislike" data-icon="thumb-down"></button>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="buttons">
+        <button class="ctl" id="btn-prev" title="Previous" data-icon="previous"></button>
+        <button class="ctl play" id="btn-play" title="Play" data-icon="play"></button>
+        <button class="ctl" id="btn-next" title="Next" data-icon="next"></button>
+      </div>
+      <div class="seek">
+        <span class="time" id="time-pos">0:00</span>
+        <input type="range" class="range" id="seek" min="0" max="0" step="0.1" value="0">
+        <span class="time" id="time-dur">0:00</span>
+      </div>
+    </div>
+    <div class="extras">
+      <!-- The slider opens to the left of the speaker while you point at it. -->
+      <div class="vol" id="vol">
+        <input type="range" class="range" id="volume" min="0" max="1" step="0.01" value="1" title="Volume">
+        <button class="ctl small" id="btn-mute" title="Mute" data-icon="volume-levels" data-level="2"></button>
+      </div>
+      <button class="ctl small" id="btn-repeat" title="Repeat off" data-icon="repeat"></button>
+      <button class="ctl small" id="btn-shuffle" title="Shuffle" data-icon="shuffle"></button>
+      <button class="ctl small" id="btn-expand" title="Open the player" data-icon="chevron-up"></button>
+      <!-- Closes the player: empties the queue and stops, as YouTube Music's
+           own "dismiss queue" does. -->
+      <button class="ctl small" id="btn-dismiss" title="Close the player and clear the queue" data-icon="x"></button>
+    </div>
+  </footer>
+
+  <!-- ------------------------------------------------ release notes
+       The running version's notes from GitHub (Markdown, drawn by
+       renderNotes in app.js), as in the SmartHome app. Grows out of the
+       Release notes button on About and shrinks back into it. -->
+  <div class="modal" id="notes-modal" hidden>
+    <div class="modal-card notes-card" role="dialog" aria-modal="true" aria-labelledby="notes-title">
+      <h3 id="notes-title">Release notes</h3>
+      <p class="notes-meta" id="notes-meta"></p>
+      <div class="notes-body" id="notes-body"></div>
+      <div class="actions">
+        <button class="btn outline" id="notes-github" hidden><span data-icon="github"></span>View on GitHub</button>
+        <button class="btn primary" id="notes-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ------------------------------------------------ update dialog
+       At startup or a daily check, when a newer version can be installed
+       here (promptUpdate). Also the confirmation for About's Update
+       button. Skip remembers the version (startup only). -->
+  <div class="modal" id="update-modal" hidden>
+    <div class="modal-card notes-card" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">
+      <h3 id="upd-modal-title">Update available</h3>
+      <p class="notes-meta" id="upd-modal-meta"></p>
+      <div class="notes-body" id="upd-modal-body"></div>
+      <p class="notes-meta upd-modal-after" id="upd-modal-after"></p>
+      <div class="actions">
+        <button class="btn outline" id="upd-modal-skip">Skip</button>
+        <button class="btn primary" id="upd-modal-update">Update</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

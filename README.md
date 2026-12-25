@@ -1,21 +1,58 @@
 # YouTube Music Desktop
 
-An unofficial YouTube Music desktop app for Linux, built with Qt 6 WebEngine.
-Adds media controls (MPRIS), synced lyrics, and optional Discord Rich Presence.
+An unofficial YouTube Music desktop app for Linux and Windows, built with
+Rust and Tauri. Adds media controls, synced lyrics, and optional Discord Rich
+Presence.
 
 ## Install
 
-Grab the AppImage or Arch package from the
-[Releases](https://github.com/TheDoctorTTV/yt-music-desktop/releases) page.
+### Linux: install and update with your package manager
+
+For Arch, Ubuntu 24.04+, Debian 13+, Fedora and distros based on them. Add the
+repository once, then the app updates with the rest of your system.
+
+**Releases** (Ubuntu, Debian and Fedora: from 2.0.0 on)
+
+```sh
+curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash
+```
+
+**Pre-releases**
+
+```sh
+curl -fsSL https://thedoctorttv.github.io/yt-music-desktop/add-repo.sh | sudo bash -s beta
+```
+
+Then install the app:
+
+| System | Command |
+|---|---|
+| Arch | `sudo pacman -Syu yt-music-desktop` |
+| Ubuntu, Debian | `sudo apt update && sudo apt install yt-music-desktop` |
+| Fedora | `sudo dnf install --refresh yt-music-desktop`<br>To update: `sudo dnf upgrade --refresh yt-music-desktop` |
+
+What the script does, and how to undo it: [Docs.md](Docs.md#package-repositories).
+
+### Windows
+
+Download the `.exe` from the
+[Releases](https://github.com/TheDoctorTTV/yt-music-desktop/releases) page and
+run it. The Linux packages are there too.
 
 ## Build it yourself
 
 ```sh
-./install-deps.sh   # pacman, dnf, or apt
-./build.sh          # Arch package on Arch, AppImage everywhere else
+cd src-tauri
+cargo tauri build --no-bundle   # -> target/release/youtube-music-desktop
 ```
 
-See [Docs.md](Docs.md) for build options, features, and development notes.
+See [Docs.md](Docs.md#building) for what to install first, other builds, features, and development notes.
+
+## License
+
+[GPL-3.0](LICENSE). You may use, change and share it. If you share it, keep the
+copyright notices, say what you changed, and offer the source under the same
+license.
 
 # Disclaimer
 This project was made with the assistance of AI.

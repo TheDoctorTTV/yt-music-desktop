@@ -1,5 +1,10 @@
-dist/
+# Build output
+/dist/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+/.xwin-cache/
+
+# Local tools and old Qt build folders
 .tools/
 node_modules/
-
 build/

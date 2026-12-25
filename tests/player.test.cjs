@@ -1,7 +1,7 @@
 const {readFileSync} = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const script = readFileSync(`${__dirname}/../src/player.js`, 'utf8');
+const script = readFileSync(`${__dirname}/../src-tauri/js/player.js`, 'utf8');
 function snapshot({meta, data = {}, video = null, cover = null, url = 'https://music.youtube.com/'} = {}) {
  return JSON.parse(JSON.stringify(vm.runInNewContext(script, {
   URL, location: {href: url}, navigator: {mediaSession: {metadata: meta}},

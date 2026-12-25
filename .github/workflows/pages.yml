@@ -1,0 +1,56 @@
+# Publishes the signed pacman, apt and dnf repositories to GitHub Pages, from
+# the packages in the GitHub releases. Runs after every release (release.yml), or
+# with the "Run workflow" button once this file is on the default branch.
+# Setup and details: Docs.md, "Package repositories".
+name: Package repositories
+
+on:
+  workflow_call:
+    secrets:
+      PACMAN_SIGNING_KEY:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Install system packages
+        run: pacman -Syu --noconfirm --needed git github-cli gnupg apt createrepo_c rpm-tools
+
+      - uses: actions/checkout@v4
+
+      - name: Build and sign the repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACMAN_SIGNING_KEY: ${{ secrets.PACMAN_SIGNING_KEY }}
+        run: ./packaging/repos/build-repo.sh site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy
