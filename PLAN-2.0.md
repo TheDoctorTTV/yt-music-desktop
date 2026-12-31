@@ -54,7 +54,8 @@ of sight.
   Song/Video switch) and to use the lowest video quality when a video
   plays anyway, so the hidden window isn't decoding HD video. During an ad
   the player bar says so, and seeking and skipping are disabled; ads are
-  played, not blocked.
+  played, not blocked. When YouTube shows its own Skip button, the player
+  bar has a Skip ad button that presses it.
 - ✅ **Windows media controls through SMTC.** A native `smtc.rs` does on
   Windows what `mpris.rs` does on Linux: same player state in, same
   commands out, tied to the main window. WebView2's own media controls are
@@ -150,7 +151,7 @@ license, used exactly the way the smarthome app uses them:
 - Credit at the top of `index.html` and next to the icon constants in the
   JS: "Tabler Icons (outline), MIT license, (c) Paweł Kuna".
 - To add one: copy the paths from `icons/outline/<name>.svg` in the Tabler
-  repo. Docs.md gets the same note as the smarthome app's.
+  repo. The wiki's Interface page has the same note as the smarthome app's.
 
 Planned icons:
 
@@ -183,6 +184,45 @@ reusing them.
 ✅ **Clicking a shelf item:** clicking its title or artwork opens its page;
 hovering shows a Play button that plays it straight away. ✅ Clicking an
 artist name anywhere opens the artist page.
+
+## YouTube Music settings in the app's Settings
+
+**Planned, nothing written yet.** Moved here from 2.1.
+
+Some of YouTube Music's own settings move into the app's Settings page, so
+they can be changed without its interface. **Not all of them:** only a
+select few that change something this app does.
+
+- ✅ **A "YouTube Music" card** in Settings, shown only when signed in.
+- ✅ **They're account settings.** YouTube Music saves them on the Google
+  account, not in the app, so a change here also applies on the phone and
+  on music.youtube.com. The card says so.
+- ✅ **Read from YouTube Music itself.** The names, descriptions and current
+  values come from its own settings data through the internal API (Rust,
+  `api.rs` / `music.rs`, as pages do), and changes are saved through it too.
+  The labels aren't typed into the app, so they stay YouTube's wording, and
+  other languages come with them when the app supports those.
+- ✅ **Only settings on an allowed list are shown,** so nothing unexpected
+  appears when YouTube adds one.
+
+### Which settings
+
+| YouTube Music setting | In 2.0? | Why |
+|---|---|---|
+| Playback: dynamic queue (and the other Up next / autoplay options) | ✅ Yes | Changes what lands in Up next, which the app shows. |
+| Privacy & data: pause watch history, pause search history, clear history | ✅ Yes | The History page and search suggestions depend on them. |
+| Remember most recently used playlists | Later | Only matters for "Save to playlist", which the app doesn't have yet: they go in together. |
+| Show liked music / liked songs options | ❓ Maybe | The Library page shows Liked Music; check what these options change there. |
+| Continue listening on connected devices | ❓ Probably not | Handing playback between devices; the app does nothing with it, so the switch would seem to do nothing. |
+| Downloads | ✅ No | The app doesn't support downloads. |
+| Channel settings | ✅ No | Not needed in a music player. |
+| Location and language | ✅ No, for now | The app is English only; other languages may come in a later update. |
+
+### First step
+
+Look at YouTube Music's settings replies (how the settings page loads them,
+and the call that saves one) before writing anything, the way Search and
+Comments were checked first. Nothing about the API is confirmed yet.
 
 ## Debug builds ✅
 
@@ -275,10 +315,16 @@ Planned above but not in the code yet:
    update dialog with Skip, Pre-release updates in Settings.
 4. ~~**Debug page extras**~~ Dropped: the Debug page is only in development
    builds, which are never released.
-5. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
+5. **YouTube Music settings** in the app's Settings (see its section above):
+   not started. First step: look at YouTube Music's settings replies.
+6. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
    brought up to date. Left: test on CachyOS, Zorin and Windows, including
    the Windows risks below.
 
 ## Open questions ❓
 
-None right now. YouTube Music settings in the app's Settings are planned for 2.1 (PLAN-2.1.md). Add new ones here as they come up.
+- YouTube Music settings: show the liked music / liked songs options or not?
+- YouTube Music settings: include Continue listening on connected devices or
+  not?
+
+Add new ones here as they come up.

@@ -9,14 +9,26 @@ new empty `[Unreleased]` above it.
 
 ### Added
 - Plugins, on their own page in the sidebar: CSS that changes how the app
-  looks, and page scripts that run on YouTube Music's page (the app asks
-  first). The Plugin wiki button there explains how to install and write them. If one breaks the
-  app, start it with `--safe-mode`.
-- A Skip ad button in the player bar, while YouTube offers to skip the ad.
+  looks, and page scripts that run on YouTube Music's page. They're made by
+  other people and aren't checked by the app, so only use ones you trust; it
+  asks before it runs a page script. If one breaks the app, start it with
+  `--safe-mode`. How to install and write them is in the
+  [wiki](https://github.com/TheDoctorTTV/yt-music-desktop/wiki/Plugins).
+- A Skip ad button in the player bar, while YouTube offers to skip the ad. It
+  presses YouTube's own button.
+- Plugins and Skip ad haven't been tested on Windows yet. If something doesn't
+  work there, please open an issue.
 
 ### Changed
 - The volume slider gives quiet volumes more room, so a low volume is easier
   to set exactly.
+- The app keeps the volume you chose in it. Changing its volume in the
+  system's mixer is undone; use the app's slider or, on Linux, your desktop's
+  media controls.
+- The log in the terminal also shows ads, plugins, and songs that don't start
+  playing.
+- The documentation moved to the
+  [wiki](https://github.com/TheDoctorTTV/yt-music-desktop/wiki).
 - Settings: the note about leaving pre-releases is now a tooltip on the switch.
 
 ### Fixed
