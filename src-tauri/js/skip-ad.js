@@ -20,14 +20,31 @@
   };
   const name = (el) => (!el ? 'nothing' :
     el.localName + (el.id ? `#${el.id}` : '') + [...el.classList].map((c) => `.${c}`).join('')).slice(0, 100);
-  // Why a person couldn't press it now; empty when they could.
+  // Why it can't be pressed now; empty when it can. Being see-through doesn't
+  // count: fades stand still in a page that isn't on screen, so YouTube's
+  // button stays at the start of its fade-in. Until YouTube offers it, it has
+  // no size.
   const unusable = (el) => {
     const box = el.getBoundingClientRect();
     if (!box.width || !box.height) return 'no size';
-    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return 'hidden';
+    if (getComputedStyle(el).visibility !== 'visible') {
+      // Inherited: name the outermost element it comes from.
+      let from = el;
+      while (from.parentElement && getComputedStyle(from.parentElement).visibility !== 'visible') from = from.parentElement;
+      return `hidden by ${name(from)}`;
+    }
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') return 'disabled';
     if (el.closest('[aria-hidden="true"]')) return 'aria-hidden';
     return '';
+  };
+  // For the log: the elements that make it see-through, and how much.
+  const faded = (el) => {
+    const found = [];
+    for (let e = el; e; e = e.parentElement) {
+      const { opacity } = getComputedStyle(e);
+      if (opacity < 1) found.push(`${name(e)} ${opacity}`);
+    }
+    return found.length ? `, opacity: ${found.join(', ')}` : '';
   };
   const offered = (player) => [...player.querySelectorAll(BUTTON)].find((el) => !unusable(el));
 
@@ -48,12 +65,17 @@
 
   let last = '';
   let size = '';
+  let buttonState = '';
   const api = {
     look() {
       const player = adPlayer();
       const found = player ? describe(player) : '';
       const page = `${innerWidth}x${innerHeight}`;
       if (found && (found !== last || page !== size)) add(`skip parts in the page (${page}): ${found}`);
+      const button = player && player.querySelector(BUTTON);
+      const state = button?.getBoundingClientRect().width ? `${unusable(button) || 'usable'}${faded(button)}` : '';
+      if (state && state !== buttonState) add(`YouTube's skip button: ${state}`);
+      buttonState = state;
       last = found;
       size = page;
       return { skip: !!(player && offered(player)), notes: notes.splice(0) };
