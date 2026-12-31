@@ -751,6 +751,16 @@ separate git repository (`yt-music-desktop.wiki.git`). `Home.md` is its front
 page, `_Sidebar.md` the menu, and every other file a page named after it.
 Links between pages leave out `.md`.
 
+Edit them in `wiki/`, not on GitHub, then publish:
+
+```sh
+wiki/publish.sh "Updated plugin pages"   # the message is optional
+```
+
+It makes the wiki an exact copy of the folder (a page deleted here goes there
+too), shows what changes and asks before pushing. If someone edited the wiki
+on GitHub, it shows those edits first, because publishing would replace them.
+
 ### Discord Rich Presence
 
 Off by default. Turn it on in Settings → General → Discord Rich Presence. Needs the
