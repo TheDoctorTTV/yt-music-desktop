@@ -5,6 +5,8 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
+## [2.0.0-rc1] - Unreleased
+
 ## [2.0.0-beta7] - 2026-12-31
 
 ### Added
@@ -328,7 +330,8 @@ First stable Qt release. This is the cumulative release changelog from the
   build reports software video decoding; GPU rendering does not imply hardware
   video decoding. Artwork quality remains limited by the available source.
 
-[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta6...HEAD
+[Unreleased]: https://github.com/TheDoctorTTV/yt-music-desktop/compare/v2.0.0-beta7...HEAD
+[2.0.0-rc1]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-rc1
 [2.0.0-beta7]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta7
 [2.0.0-beta6]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta6
 [2.0.0-beta5]: https://github.com/TheDoctorTTV/yt-music-desktop/releases/tag/v2.0.0-beta5
