@@ -84,6 +84,20 @@ For the play/pause badges, upload `icons/yt-music-playing.png` and
 keys `yt-music-playing` and `yt-music-paused`. Fallback art uses key
 `yt-music-discord-rpc`. Icons are from [Tabler Icons](https://tabler.io/icons) (MIT).
 
+## YouTube Music's settings
+
+Settings → YouTube Music, when signed in. They're saved on your YouTube
+account, not in the app, so a change also applies on your phone and on
+music.youtube.com:
+
+- Audio quality, Dynamic queue, Continue listening on connected devices
+- Show your liked music from YouTube
+- Pause watch history, Pause search history, and clearing either one
+
+The titles, texts and questions are YouTube's own. The rest of YouTube
+Music's settings aren't in the app; change those on music.youtube.com. How it
+works: [How it works](How-it-works#youtube-musics-settings).
+
 ## Plugins
 
 They have [their own page](Plugins).

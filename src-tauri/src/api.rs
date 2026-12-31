@@ -348,7 +348,7 @@ fn domain_matches(host: &str, domain: &str) -> bool {
 
 /// YouTube's own note of whether it treated a request as signed in
 /// (`responseContext.serviceTrackingParams[].params[]`, key `logged_in`).
-fn answered_signed_in(data: &Value) -> Option<bool> {
+pub fn answered_signed_in(data: &Value) -> Option<bool> {
     data.pointer("/responseContext/serviceTrackingParams")?
         .as_array()?
         .iter()

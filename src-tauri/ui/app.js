@@ -149,6 +149,7 @@ function showPage(name) {
   placeIndicator();
   if (FEEDS[name]) loadFeed(name);
   if (name === "plugins") refreshPlugins();
+  if (name === "settings") loadYtSettings();
 }
 
 function showSection(id) {
@@ -210,6 +211,125 @@ function wireSettings() {
   $("#set-reduce-motion").addEventListener("change", (e) => saveSettings({ reduceMotion: e.target.checked }));
   $("#set-reduce-transparency").addEventListener("change", (e) => saveSettings({ reduceTransparency: e.target.checked }));
   systemReduceMotion.addEventListener("change", applySettings);
+}
+
+/* ================================================================ YouTube Music's settings
+   Settings → YouTube Music: settings saved on the account (yt_settings.rs),
+   so only when signed in. Loaded each time the page opens, as they can
+   change on another device. A change shows at once, and what YouTube
+   answers with replaces it. */
+let yt = null; // the settings, once loaded
+let ytError = "";
+let ytSaving = null; // { id, value } on its way
+let ytTurn = 0; // answers to anything but the last request are dropped
+let ytAnswer = null; // the open question's callback
+
+function renderYtSettings() {
+  $("#yt-card").hidden = engine.signedIn !== true;
+  const now = (s) => (ytSaving?.id === s.id ? ytSaving.value : s.value);
+  const row = (s) => {
+    if (s.kind === "choice") {
+      const select = h("select", { class: "input", disabled: !!ytSaving, onchange: (e) => changeYt(s, e.target.value) },
+        s.options.map((o) => h("option", { value: o.value, selected: o.value === now(s) }, o.text ? `${o.name} (${o.text})` : o.name)));
+      const field = h("div", { class: "field" }, h("label", {}, s.title), h("div", { class: "select-wrap" }, select));
+      enhanceSelect(select);
+      return field;
+    }
+    return h("div", {},
+      h("label", { class: "check" },
+        h("input", { type: "checkbox", checked: now(s) === "on", disabled: !!ytSaving, onchange: (e) => changeYt(s, e.target.checked ? "on" : "off") }),
+        h("span"), s.title),
+      s.text && h("div", { class: "yt-about" }, s.text));
+  };
+  const buttons = (yt || []).filter((s) => s.kind === "button");
+  if (openDropdown && $("#yt-settings").contains(openDropdown.sel)) openDropdown.close(false);
+  $("#yt-settings").replaceChildren(...(yt ? [
+    h("div", { class: "yt-list" }, yt.filter((s) => s.kind !== "button").map(row)),
+    buttons.length > 0 && h("div", { class: "row-buttons" }, buttons.map((s) =>
+      h("button", { class: "btn outline small", disabled: !!ytSaving, onclick: () => changeYt(s, "run") }, s.title))),
+    !yt.length && h("p", { class: "hint" }, "YouTube Music didn't list any settings this app knows."),
+  ].filter(Boolean) : ytError ? [
+    h("p", { class: "hint" }, `Couldn't load them: ${ytError}`),
+    h("div", { class: "row-buttons" }, h("button", { class: "btn outline small", onclick: () => { ytError = ""; loadYtSettings(); } }, "Try again")),
+  ] : [h("p", { class: "hint" }, "Loading…")]));
+}
+
+async function loadYtSettings() {
+  if (engine.signedIn !== true || ytSaving) return;
+  const turn = ++ytTurn;
+  if (!yt) renderYtSettings();
+  let list = null, error = "";
+  try { list = await invoke("yt_settings"); } catch (e) { error = String(e); }
+  if (turn !== ytTurn) return;
+  ytError = error;
+  // Only redrawn when something changed: that would close an open dropdown.
+  if (list && JSON.stringify(list) === JSON.stringify(yt)) return;
+  if (list) yt = list;
+  renderYtSettings();
+}
+
+/** A control was used: YouTube's question first, where it has one. */
+function changeYt(setting, value) {
+  const question = setting.options.find((o) => o.value === value)?.confirm;
+  if (!question) return saveYt(setting, value);
+  askYt(question, (yes) => (yes ? saveYt(setting, value) : renderYtSettings()));
+}
+
+async function saveYt(setting, value) {
+  const turn = ++ytTurn;
+  ytSaving = { id: setting.id, value };
+  renderYtSettings();
+  let list = null, error = "";
+  try { list = await invoke("set_yt_setting", { id: setting.id, value }); } catch (e) { error = String(e); }
+  if (turn !== ytTurn) return; // signed out meanwhile
+  ytSaving = null;
+  if (list) yt = list;
+  renderYtSettings();
+  if (error) {
+    toast(`Couldn't change it: ${error}`, true);
+    loadYtSettings();
+    return;
+  }
+  toast(setting.kind === "button" ? "Done" : "Saved to your YouTube account");
+  // What these pages show may be different now.
+  FEEDS.history.loaded = false;
+  FEEDS.library.loaded = false;
+}
+
+function askYt(question, answer) {
+  $("#ask-title").textContent = question.title;
+  $("#ask-text").textContent = question.text;
+  $("#ask-yes").textContent = question.yes;
+  $("#ask-no").textContent = question.no;
+  ytAnswer = answer;
+  morphOpen($("#ask-modal"), null);
+  $("#ask-no").focus();
+}
+
+function answerYt(yes) {
+  const answer = ytAnswer;
+  ytAnswer = null;
+  morphClose($("#ask-modal"));
+  answer?.(yes);
+}
+
+/** Signed in, out, or to another account: nothing of the last one stays. */
+function resetYtSettings() {
+  ytTurn++;
+  yt = null; ytError = ""; ytSaving = null;
+  if (ytAnswer) { ytAnswer = null; morphClose($("#ask-modal")); }
+  renderYtSettings();
+  if (currentPage === "settings") loadYtSettings();
+}
+
+function wireYtSettings() {
+  const modal = $("#ask-modal");
+  $("#ask-yes").addEventListener("click", () => answerYt(true));
+  $("#ask-no").addEventListener("click", () => answerYt(false));
+  modal.addEventListener("click", (e) => { if (e.target === modal) answerYt(false); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ytAnswer) { e.preventDefault(); e.stopPropagation(); answerYt(false); }
+  }, true);
 }
 
 /* ================================================================ plugins
@@ -2678,6 +2798,7 @@ async function start() {
   $$("[data-link]").forEach((b) => b.addEventListener("click", () => call("open_external", { url: b.dataset.link })));
   wireSettings();
   wirePlugins();
+  wireYtSettings();
   wirePlayer();
   wireMusic();
   wireSearch();
@@ -2708,6 +2829,7 @@ async function start() {
   const setEngine = (status) => {
     dlog(`engine status ${status.status}, signed in ${status.signedIn} (at ${ms()} ms)`, "DEBUG");
     const previous = engine; engine = status; renderAccount(); engineChanged(previous);
+    if (previous.signedIn !== engine.signedIn) resetYtSettings();
   };
   await listen("engine-status", (e) => setEngine(e.payload));
   setEngine(await invoke("engine_status"));

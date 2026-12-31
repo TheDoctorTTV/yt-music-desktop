@@ -7,6 +7,13 @@ new empty `[Unreleased]` above it.
 
 ## [2.0.0-rc1] - Unreleased
 
+### Added
+- YouTube Music's own settings in Settings → YouTube Music, when signed in:
+  audio quality, dynamic queue, continue listening on connected devices, liked
+  music from YouTube, and pausing or clearing your watch and search history.
+  They're saved on your YouTube account, so they change on your other devices
+  too.
+
 ## [2.0.0-beta7] - 2026-12-31
 
 ### Added

@@ -42,8 +42,8 @@ data and plays music is in [How it works](How-it-works).
   API call (the one YouTube Music's own account menu makes).
 - **Wide screens:** pages keep to a centred column at most 1320 px wide,
   instead of stretching rows of covers across the window. `music.rs` turns YouTube's large JSON into small shapes
-  (Page → Shelf → Item) for the UI; it's the only file that knows YouTube's
-  JSON layout. Home loads more shelves as you scroll. The UI asks for Home
+  (Page → Shelf → Item) for the UI; only it and
+  `yt_settings.rs` know YouTube's JSON layout. Home loads more shelves as you scroll. The UI asks for Home
   first thing at startup, without waiting for the engine.
 
 ## Player bar
@@ -136,7 +136,8 @@ data and plays music is in [How it works](How-it-works).
 
 - The Settings page uses the SmartHome app's layout: a centred title and
   collapsible cards (Theme; General with the sidebar side, Discord Rich
-  Presence and Pre-release updates; Accessibility). A switch's explanation is a tooltip
+  Presence and Pre-release updates; YouTube Music, when signed in;
+  Accessibility). A switch's explanation is a tooltip
   (`data-tip` on its label, drawn by `style.css`). Cards slide open and shut
   and remember which are open; the Sidebar dropdown is the same themed dropdown. Reduced motion turns the
   animations off.

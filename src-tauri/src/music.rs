@@ -353,7 +353,7 @@ impl Browse {
 // ------------------------------------------------------------------ small helpers
 
 /// Plain text of a YouTube text object: { simpleText } or { runs: [{ text }] }.
-fn text(v: &Value) -> String {
+pub fn text(v: &Value) -> String {
     if let Some(s) = v.get("simpleText").and_then(Value::as_str) {
         return s.to_string();
     }

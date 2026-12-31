@@ -187,7 +187,8 @@ artist name anywhere opens the artist page.
 
 ## YouTube Music settings in the app's Settings
 
-**Planned, nothing written yet.** Moved here from 2.1.
+**Written, waiting for testing** on a real account (`yt_settings.rs`). Moved
+here from 2.1.
 
 Some of YouTube Music's own settings move into the app's Settings page, so
 they can be changed without its interface. **Not all of them:** only a
@@ -209,20 +210,21 @@ select few that change something this app does.
 
 | YouTube Music setting | In 2.0? | Why |
 |---|---|---|
-| Playback: dynamic queue (and the other Up next / autoplay options) | ✅ Yes | Changes what lands in Up next, which the app shows. |
+| Playback: dynamic queue | ✅ Yes | Changes what lands in Up next, which the app shows. There's no autoplay setting in the list. |
+| Playback: audio quality | ✅ Yes | Low, Normal or High. |
 | Privacy & data: pause watch history, pause search history, clear history | ✅ Yes | The History page and search suggestions depend on them. |
-| Remember most recently used playlists | Later | Only matters for "Save to playlist", which the app doesn't have yet: they go in together. |
-| Show liked music / liked songs options | ❓ Maybe | The Library page shows Liked Music; check what these options change there. |
-| Continue listening on connected devices | ❓ Probably not | Handing playback between devices; the app does nothing with it, so the switch would seem to do nothing. |
+| Remember most recently used playlists | ✅ No | Only matters for "Save to playlist", which the app doesn't have. |
+| Show your liked music from YouTube | ✅ Yes | Decides what's in Liked Music, which the Library page shows. |
+| Continue listening on connected devices | ✅ Yes | It already works with the app. |
+| Restricted Mode | ✅ No | Saved in the browser, not on the account. |
 | Downloads | ✅ No | The app doesn't support downloads. |
 | Channel settings | ✅ No | Not needed in a music player. |
 | Location and language | ✅ No, for now | The app is English only; other languages may come in a later update. |
 
-### First step
+### How it's saved
 
-Look at YouTube Music's settings replies (how the settings page loads them,
-and the call that saves one) before writing anything, the way Search and
-Comments were checked first. Nothing about the API is confirmed yet.
+Every setting in the reply (`account/get_setting`) comes with a ready-made
+command for each value. See the wiki's How it works page.
 
 ## Debug builds ✅
 
@@ -315,16 +317,12 @@ Planned above but not in the code yet:
    update dialog with Skip, Pre-release updates in Settings.
 4. ~~**Debug page extras**~~ Dropped: the Debug page is only in development
    builds, which are never released.
-5. **YouTube Music settings** in the app's Settings (see its section above):
-   not started. First step: look at YouTube Music's settings replies.
+5. ~~**YouTube Music settings**~~ *Written, waiting for testing:* see its
+   section above.
 6. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
    brought up to date. Left: test on CachyOS, Zorin and Windows, including
    the Windows risks below.
 
 ## Open questions ❓
 
-- YouTube Music settings: show the liked music / liked songs options or not?
-- YouTube Music settings: include Continue listening on connected devices or
-  not?
-
-Add new ones here as they come up.
+None right now. Add new ones here as they come up.

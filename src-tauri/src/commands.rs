@@ -13,6 +13,7 @@ use crate::app::{EngineStatus, Hub, Ready};
 use crate::music::{self, Browse, More, Page, Play, SearchResults, Suggestions};
 use crate::plugins::{PluginList, Plugins};
 use crate::settings::{Settings, Store};
+use crate::yt_settings::{self, Setting};
 use crate::{account, desktop, log, player};
 
 #[derive(Serialize)]
@@ -289,6 +290,32 @@ pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<
         crate::app::set_log_file(&app, saved.save_log);
     }
     Ok(saved)
+}
+
+/// YouTube Music's own settings, as the signed-in account has them now.
+#[tauri::command]
+pub async fn yt_settings(app: AppHandle, hub: State<'_, Arc<Hub>>, api: State<'_, Arc<Api>>) -> Result<Vec<Setting>, String> {
+    signed_in(&hub)?;
+    yt_settings::load(&app, &api).await
+}
+
+/// Changes one of them on the account, to one of the values it came with;
+/// answers with all of them as they are then. The UI has asked first where
+/// YouTube does.
+#[tauri::command]
+pub async fn set_yt_setting(
+    app: AppHandle,
+    hub: State<'_, Arc<Hub>>,
+    api: State<'_, Arc<Api>>,
+    id: String,
+    value: String,
+) -> Result<Vec<Setting>, String> {
+    signed_in(&hub)?;
+    yt_settings::save(&app, &api, &id, &value).await
+}
+
+fn signed_in(hub: &Hub) -> Result<(), String> {
+    (hub.status().signed_in == Some(true)).then_some(()).ok_or_else(|| "Not signed in".into())
 }
 
 /// The plugins folder as it is now, with the CSS of those in use. Async, so

@@ -243,6 +243,30 @@ plugins/<id>/ ─► plugins.rs ─┬─ style.css ─► main window, after ui
 - There's no API over the network, so other programs and websites can't
   control the app through plugins.
 
+## YouTube Music's settings
+
+`yt_settings.rs`, for the YouTube Music card in Settings:
+
+```
+open Settings ─► account/get_setting ─► the 8 in SHOWN ─► the card
+change one ─► load again ─► YouTube's command for that value ─► load again ─► the card
+```
+
+- **Each setting comes with its commands:** one per value it can have. A
+  `setSettingEndpoint` goes to `account/set_setting` (a setting number and the
+  new value), a `feedbackEndpoint` to `feedback` (a token), as YouTube Music's
+  own page does. The commands stay in Rust; the UI names a setting and a
+  value.
+- **Only what's in `SHOWN`** is drawn or changed. A setting without a state, or
+  saved in a way the app doesn't know, is left out.
+- **The Clear buttons have no ID.** They're recognised by the Pause switch
+  right after them, and only shown with YouTube's question.
+- **What YouTube says counts:** after a change the settings are loaded again,
+  up to three times within about 2 seconds. If the old value is still there,
+  the card says so.
+- YouTube's questions have the account's name and email address in them, so
+  they're never logged.
+
 ## Windows and settings
 
 - **Closing the main window quits**, hidden engine included.

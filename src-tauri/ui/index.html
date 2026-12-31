@@ -186,6 +186,16 @@
             </div>
           </details>
 
+          <!-- YouTube Music's own settings (yt_settings.rs), only when signed in.
+               The titles and texts are YouTube's. -->
+          <details class="card" data-card="yt" id="yt-card" hidden>
+            <summary><span>YouTube Music</span></summary>
+            <div class="card-body">
+              <p class="hint yt-where">These are saved on your YouTube account, so they also change on your other devices.</p>
+              <div id="yt-settings"></div>
+            </div>
+          </details>
+
           <details class="card" data-card="accessibility">
             <summary><span>Accessibility</span></summary>
             <div class="card-body">
@@ -358,6 +368,20 @@
       <div class="actions">
         <button class="btn outline" id="upd-modal-skip">Skip</button>
         <button class="btn primary" id="upd-modal-update">Update</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ------------------------------------------------ YouTube's question
+       Before changing a YouTube Music setting that YouTube asks about, in
+       YouTube's own words (askYt). -->
+  <div class="modal" id="ask-modal" hidden>
+    <div class="modal-card ask-card" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text">
+      <h3 id="ask-title"></h3>
+      <p id="ask-text"></p>
+      <div class="actions">
+        <button class="btn outline" id="ask-no"></button>
+        <button class="btn primary" id="ask-yes"></button>
       </div>
     </div>
   </div>

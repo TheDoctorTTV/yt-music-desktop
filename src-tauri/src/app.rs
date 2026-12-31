@@ -93,6 +93,8 @@ pub fn run() {
             commands::get_queue,
             commands::get_settings,
             commands::set_settings,
+            commands::yt_settings,
+            commands::set_yt_setting,
             commands::list_plugins,
             commands::set_plugin,
             commands::open_plugins,
@@ -974,24 +976,7 @@ impl Hub {
         let _ = self.main.app_handle().emit_to("main", "engine-status", status);
         if signed_in {
             self.account(true);
-            if crate::log::DEBUG_BUILD {
-                self.save_settings_reply();
-            }
         }
-    }
-
-    /// Debug builds: saves the account's YouTube Music settings as YouTube
-    /// sends them (debug-replies/settings.json), to see what there is for the
-    /// app's own Settings. It only asks for them and changes nothing.
-    fn save_settings_reply(&self) {
-        let api = self.api.clone();
-        let app = self.main.app_handle().clone();
-        tauri::async_runtime::spawn(async move {
-            match api.call("account/get_setting", serde_json::json!({})).await {
-                Ok(data) => crate::diag::save_reply(&app, "settings", &data),
-                Err(e) => warn!("Couldn't load the YouTube Music settings: {e}"),
-            }
-        });
     }
 
     /// The account to show, starting the lookup the first time it's needed.

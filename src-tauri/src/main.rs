@@ -24,6 +24,7 @@ mod settings;
 mod smtc;
 mod updates;
 mod window_size;
+mod yt_settings;
 
 fn main() {
     // Windows GUI builds (release, and debug-page builds, which are release
