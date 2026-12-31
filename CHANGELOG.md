@@ -5,7 +5,7 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
-## [2.0.0-rc1] - Unreleased
+## [2.0.0-rc1] - 2026-12-31
 
 ### Added
 - YouTube Music's own settings in Settings → YouTube Music, when signed in:
