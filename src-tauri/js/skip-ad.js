@@ -55,6 +55,17 @@
     return `${name(el)} ${Math.round(box.width)}x${Math.round(box.height)} (${unusable(el) || 'usable'})`;
   }).join('; ') || 'none';
 
+  // Ends every animation that's under way. In a page that isn't on screen they
+  // stand still, so YouTube Music's player can be stuck where it starts
+  // sliding in: a whole page height below the visible part.
+  const settle = () => {
+    let ended = 0;
+    for (const animation of document.getAnimations()) {
+      try { animation.finish(); ended++; } catch { /* an endless one */ }
+    }
+    return ended;
+  };
+
   // For a moment after a click: what the page received.
   let listening = 0;
   for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
@@ -85,7 +96,10 @@
       if (!player) return { problem: 'no ad is playing' };
       const button = offered(player);
       if (!button) return { problem: "YouTube isn't offering its skip button" };
+      const was = button.getBoundingClientRect();
+      const ended = settle();
       const box = button.getBoundingClientRect();
+      if (ended) add(`ended ${ended} animations: the skip button was at ${Math.round(was.x)},${Math.round(was.y)}, now ${Math.round(box.x)},${Math.round(box.y)}`);
       const y = box.top + box.height / 2;
       let on = '';
       // The click must land on the button: anything else there could be the

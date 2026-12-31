@@ -182,12 +182,16 @@ the engine in `js/`. The plan for the rest of 2.0 is in PLAN-2.0.md.
     reported to ignore clicks made by scripts (`isTrusted` is false).
   - Linux: GTK drops mouse events for a window that isn't on screen, so
     `click.rs` emits the web view's own signals (`button-press-event`…).
-    The hidden page is also 0x0, so nothing in it can be pointed at:
-    `size_page` makes it 1200x800 while an ad plays, still hidden.
+    The hidden page would also be 0x0, so nothing in it could be pointed at:
+    `size_page` makes it 1200x800, still hidden. That has to happen before
+    YouTube Music starts: started at 0x0, it gives its player no height and
+    keeps that when the page grows.
     Windows: `Input.dispatchMouseEvent` of WebView2's DevTools protocol.
-  - Its opacity is ignored: fades stand still in a page that isn't on screen,
-    so YouTube's button can stay see-through. Until YouTube offers it, it has
-    no size, and that's what's checked.
+  - Animations stand still in a page that isn't on screen. YouTube's button
+    stays see-through, so its opacity is ignored: until YouTube offers it, it
+    has no size, and that's what's checked. The player itself is stuck where
+    it starts sliding in, below the visible part, so `target()` ends all
+    animations before it looks for the button.
   - `target()` only answers when the button is the topmost thing at that
     spot. Otherwise nothing is clicked, as it could open the ad.
   - The log's `Ad:` lines (every build) say when an ad starts and ends, what

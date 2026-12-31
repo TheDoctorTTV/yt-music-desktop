@@ -285,6 +285,8 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         engine = engine.initialization_script(script);
     }
     let engine = engine.build()?;
+    #[cfg(target_os = "linux")]
+    crate::click::size_page(&engine);
     info!("Engine window created (hidden), loading {start}");
     // The engine is never seen and plays audio only, so its page needn't be
     // drawn on the GPU: without hardware acceleration it keeps no textures
@@ -896,8 +898,6 @@ impl Hub {
         if state.ad && seen.started.is_none() {
             crate::note!("Ad: started, {} long", clock(state.duration));
             seen.started = Some(Instant::now());
-            #[cfg(target_os = "linux")]
-            crate::click::size_page(&self.engine, true);
         }
         for note in std::mem::take(&mut state.ad_log) {
             crate::note!("Ad: {note}");
@@ -923,8 +923,6 @@ impl Hub {
         if !state.ad {
             if let Some(started) = seen.started.take() {
                 crate::note!("Ad: over after {:.1} s", started.elapsed().as_secs_f64());
-                #[cfg(target_os = "linux")]
-                crate::click::size_page(&self.engine, false);
             }
         }
     }

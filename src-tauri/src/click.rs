@@ -17,25 +17,22 @@ pub fn send(engine: &WebviewWindow, x: f64, y: f64) {
     }
 }
 
-/// Linux: gives the hidden page a size, for as long as an ad plays. GTK only
-/// lays out windows that are on screen, so the engine's page is 0x0 and
-/// nothing in it can be pointed at. The window stays hidden. Does nothing
-/// while it's open (the Debug page's Show engine window).
+/// Linux: gives the hidden page a size. GTK only lays out windows that are on
+/// screen, so the engine's page would be 0x0 and nothing in it could be
+/// pointed at. Called once, before YouTube Music starts: if it starts at 0x0,
+/// it lays its player out with no height and keeps that when the page grows,
+/// leaving the skip button under other things. The window stays hidden.
 #[cfg(target_os = "linux")]
-pub fn size_page(engine: &WebviewWindow, ad: bool) {
+pub fn size_page(engine: &WebviewWindow) {
     use gtk::prelude::*;
     let sent = engine.with_webview(move |webview| {
         let view = webview.inner();
-        if view.is_mapped() {
-            return;
-        }
-        let (width, height) = if ad { (1200, 800) } else { (1, 1) };
         view.show(); // GTK gives hidden widgets no size
         view.realize();
-        view.size_allocate(&gtk::Allocation::new(0, 0, width, height));
+        view.size_allocate(&gtk::Allocation::new(0, 0, 1200, 800));
     });
     if let Err(e) = sent {
-        crate::warn!("Ad: couldn't give the page a size: {e}");
+        crate::warn!("Engine: couldn't give the page a size: {e}");
     }
 }
 
