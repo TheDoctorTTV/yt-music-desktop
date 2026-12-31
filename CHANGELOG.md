@@ -5,7 +5,7 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
-## [2.0.0-beta7] - Unreleased
+## [2.0.0-beta7] - 2026-12-31
 
 ### Added
 - Plugins, on their own page in the sidebar: CSS that changes how the app
