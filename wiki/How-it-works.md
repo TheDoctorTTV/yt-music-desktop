@@ -185,6 +185,9 @@ the engine in `js/`. The plan for the rest of 2.0 is in PLAN-2.0.md.
     The hidden page is also 0x0, so nothing in it can be pointed at:
     `size_page` makes it 1200x800 while an ad plays, still hidden.
     Windows: `Input.dispatchMouseEvent` of WebView2's DevTools protocol.
+  - Its opacity is ignored: fades stand still in a page that isn't on screen,
+    so YouTube's button can stay see-through. Until YouTube offers it, it has
+    no size, and that's what's checked.
   - `target()` only answers when the button is the topmost thing at that
     spot. Otherwise nothing is clicked, as it could open the ad.
   - The log's `Ad:` lines (every build) say when an ad starts and ends, what
