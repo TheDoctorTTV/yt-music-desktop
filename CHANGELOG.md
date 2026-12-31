@@ -17,7 +17,8 @@ new empty `[Unreleased]` above it.
 - A Skip ad button in the player bar, while YouTube offers to skip the ad. It
   presses YouTube's own button.
 - Plugins and Skip ad haven't been tested on Windows yet. If something doesn't
-  work there, please open an issue.
+  work there, please
+  [open an issue](https://github.com/TheDoctorTTV/yt-music-desktop/issues/new).
 
 ### Changed
 - The volume slider gives quiet volumes more room, so a low volume is easier
