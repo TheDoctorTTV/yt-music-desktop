@@ -13,6 +13,11 @@ new empty `[Unreleased]` above it.
   music from YouTube, and pausing or clearing your watch and search history.
   They're saved on your YouTube account, so they change on your other devices
   too.
+- A system tray icon. Click it to show or hide the window; its menu has the
+  song, play/pause, previous, next, updates and Quit. On GNOME it needs the
+  AppIndicator extension.
+- Settings → General: Close to tray (the window's X hides the app and the music
+  keeps playing), Start with the system and Start minimized. All off at first.
 
 ## [2.0.0-beta7] - 2026-12-31
 

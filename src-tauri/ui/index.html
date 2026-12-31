@@ -181,6 +181,12 @@
                 <label class="check"><input type="checkbox" id="set-discord"><span></span>Discord Rich Presence</label>
                 <label class="check" data-tip="Pre-releases can't be downgraded in the app. To leave them, turn this off and wait for the next normal release, or install an older version yourself from GitHub."><input type="checkbox" id="set-prerelease"><span></span>Pre-release updates</label>
               </div>
+              <!-- The tray (tray.rs) and the system's startup list (autostart.rs). -->
+              <div class="checks">
+                <label class="check"><input type="checkbox" id="set-close-to-tray"><span></span>Close to tray</label>
+                <label class="check"><input type="checkbox" id="set-autostart"><span></span>Start with the system</label>
+                <label class="check"><input type="checkbox" id="set-start-minimized"><span></span>Start minimized</label>
+              </div>
               <!-- Linux: why the switch is off, or what happens after switching (renderChannel). -->
               <p class="hint" id="channel-note" hidden></p>
             </div>

@@ -4,6 +4,7 @@
 mod account;
 mod api;
 mod app;
+mod autostart;
 #[cfg(target_os = "linux")]
 mod channel;
 mod click;
@@ -22,6 +23,7 @@ mod plugins;
 mod settings;
 #[cfg(windows)]
 mod smtc;
+mod tray;
 mod updates;
 mod window_size;
 mod yt_settings;

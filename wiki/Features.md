@@ -84,6 +84,22 @@ For the play/pause badges, upload `icons/yt-music-playing.png` and
 keys `yt-music-playing` and `yt-music-paused`. Fallback art uses key
 `yt-music-discord-rpc`. Icons are from [Tabler Icons](https://tabler.io/icons) (MIT).
 
+## System tray
+
+Click the icon to show or hide the window. Right-click it for the song,
+Play/Pause, Previous, Next, Check for updates and Quit.
+
+Settings → General has three switches for it, all off at first:
+
+- **Close to tray:** the window's X hides the app instead of quitting, and the
+  music keeps playing. Quit from the icon's menu or with Ctrl+Q.
+- **Start with the system:** opens the app when you log in.
+- **Start minimized:** when it starts with the system, it stays in the tray.
+
+On Linux the desktop has to show tray icons. KDE Plasma does; GNOME needs the
+AppIndicator extension. Without a tray, Close to tray and Start minimized are
+greyed out and X quits, so the window can't get lost.
+
 ## YouTube Music's settings
 
 Settings → YouTube Music, when signed in. They're saved on your YouTube

@@ -40,6 +40,10 @@ souvlaki = "0.9"
 # Clicking YouTube's skip button in the hidden page (click.rs). Same versions
 # as Tauri's own.
 webview2-com = "0.39"
+# The tray icon (tray.rs). Only here: Linux has ksni for it.
+tauri = {version = "2", features = ["tray-icon"]}
+# Start with Windows (autostart.rs).
+winreg = "0.56"
 windows-core = "0.62"
 
 # MPRIS media controls and their artwork cache (mpris.rs).
@@ -47,6 +51,9 @@ windows-core = "0.62"
 # Default features (async-io): zbus runs its own executor thread, which also
 # suits tauri-plugin-single-instance's use of zbus. Don't add "tokio".
 zbus = "5"
+# The tray icon (tray.rs), as in the SmartHome app: StatusNotifierItem over
+# D-Bus. Tauri's own needs libappindicator, which never reports left clicks.
+ksni = {version = "0.3.7", default-features = false, features = ["async-io", "blocking"]}
 hex = "0.4"
 image = {version = "0.25", default-features = false, features = ["jpeg", "png", "webp"]}
 sha2 = "0.10"

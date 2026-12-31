@@ -269,7 +269,8 @@ change one ─► load again ─► YouTube's command for that value ─► load
 
 ## Windows and settings
 
-- **Closing the main window quits**, hidden engine included.
+- **Closing the main window quits**, hidden engine included, unless Close to
+  tray is on (see [System tray](#system-tray)).
 - **Window size** is remembered in logical pixels (`window_size.rs`,
   `window-size.json` in the config folder), saved when the window closes or
   the app quits, and not while maximized, minimized or fullscreen. The
@@ -282,6 +283,33 @@ change one ─► load again ─► YouTube's command for that value ─► load
   skipped update, Reduce motion, Reduce transparency and which plugins are
   on) are saved in
   `settings.json` in the app's config folder.
+
+## System tray
+
+`tray.rs`, adapted from the SmartHome app, and `autostart.rs`:
+
+```
+Hub::update ─► only when the song or state changed ─► tray thread ─► menu, tooltip
+click ─► main thread ─► show or hide, or the player bar's own command
+```
+
+- **Neither side waits for the other.** The icon's library holds a lock while
+  it calls the app, and an update needs that lock: waiting would freeze both.
+- **Linux uses `ksni`** (StatusNotifierItem over D-Bus). Tauri's own tray needs
+  libappindicator, which never reports left clicks. Windows uses Tauri's tray.
+- **The window is only hidden while there's an icon.** If the desktop's tray
+  goes away, the window comes back. At login the app can be up before the
+  tray is: a window that starts hidden waits up to 20 seconds for it, then
+  shows itself.
+- **Quitting** is Ctrl+Q, the tray menu, or Quit from another program (MPRIS).
+  Those exit the app; closing the window may only hide it.
+- **Start with the system** isn't in settings.json. The system's own entry is
+  the setting, so the switch also shows when it was turned off elsewhere:
+  `~/.config/autostart/net.thedoctorttv.ytmusicdesktop.desktop`, or on Windows
+  a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+  It starts the app with `--autostart`, which is how Start minimized knows.
+  Release builds point an entry that's on at themselves each time they start;
+  debug builds only write it when the switch is used.
 
 ## Linux display and GPU rendering
 

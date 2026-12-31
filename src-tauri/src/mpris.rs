@@ -348,7 +348,8 @@ impl Root {
     }
 
     fn quit(&self) {
-        let _ = self.window.close();
+        // Not close(): that may only hide the window (Close to tray).
+        self.window.app_handle().exit(0);
     }
 
     #[zbus(property)]

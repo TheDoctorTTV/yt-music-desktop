@@ -136,7 +136,7 @@ data and plays music is in [How it works](How-it-works).
 
 - The Settings page uses the SmartHome app's layout: a centred title and
   collapsible cards (Theme; General with the sidebar side, Discord Rich
-  Presence and Pre-release updates; YouTube Music, when signed in;
+  Presence, Pre-release updates, the tray and startup; YouTube Music, when signed in;
   Accessibility). A switch's explanation is a tooltip
   (`data-tip` on its label, drawn by `style.css`). Cards slide open and shut
   and remember which are open; the Sidebar dropdown is the same themed dropdown. Reduced motion turns the

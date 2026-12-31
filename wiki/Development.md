@@ -110,7 +110,7 @@ Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 ## Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume, plugins
+cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume, plugins, YouTube Music settings, tray menu, startup entry
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```

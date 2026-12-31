@@ -46,6 +46,10 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Accessibility: no blur or see-through panels.
     pub reduce_transparency: bool,
+    /// The window's X hides it in the tray instead of quitting (tray.rs).
+    pub close_to_tray: bool,
+    /// Started with the system (autostart.rs), the window stays in the tray.
+    pub start_minimized: bool,
     /// Plugins that are switched on, by folder name (plugins.rs).
     pub plugins: Vec<String>,
     /// Plugins whose page script the user allowed, after the warning.
@@ -64,6 +68,8 @@ impl Default for Settings {
             save_log: false,
             reduce_motion: false,
             reduce_transparency: false,
+            close_to_tray: false,
+            start_minimized: false,
             plugins: Vec::new(),
             page_scripts: Vec::new(),
         }

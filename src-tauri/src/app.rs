@@ -63,14 +63,20 @@ pub fn run() {
     tauri::Builder::default()
         // One running copy: opening the app again shows this window instead.
         // Must be the first plugin.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| desktop::show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Not for a start at login while it's already running.
+            if !args.iter().any(|arg| arg == crate::autostart::ARG) {
+                desktop::show(app);
+            }
+        }))
         // Remembers the main window's position, maximized and fullscreen.
+        // Not whether it was visible: it may have been in the tray.
         // Not its size: window_size.rs keeps that in logical pixels (the
         // plugin's physical size comes back too big on scaled Wayland). The
         // engine and sign-in windows are left out: the engine must stay hidden.
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_state_flags(StateFlags::all().difference(StateFlags::SIZE))
+                .with_state_flags(StateFlags::all().difference(StateFlags::SIZE | StateFlags::VISIBLE))
                 .with_denylist(&["engine", "signin"])
                 .build(),
         )
@@ -95,6 +101,8 @@ pub fn run() {
             commands::set_settings,
             commands::yt_settings,
             commands::set_yt_setting,
+            commands::startup,
+            commands::set_autostart,
             commands::list_plugins,
             commands::set_plugin,
             commands::open_plugins,
@@ -113,11 +121,18 @@ pub fn run() {
             commands::open_logs,
         ])
         // The hidden engine would keep the app running: closing the main
-        // window quits. The engine is never destroyed: playback and the
+        // window quits, or only hides it with Close to tray. The engine is never destroyed: playback and the
         // API depend on it, so its close button (when Debug shows it) only
         // hides it again, and "Show engine window" reopens the same one.
         .on_window_event(|window, event| match (window.label(), event) {
-            ("main", WindowEvent::CloseRequested { .. }) => crate::window_size::save(window),
+            ("main", WindowEvent::CloseRequested { api, .. }) => {
+                crate::window_size::save(window);
+                if crate::tray::close_hides(window.app_handle()) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    crate::note!("Window closed to the tray");
+                }
+            }
             ("main", WindowEvent::Destroyed) => window.app_handle().exit(0),
             ("engine", WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
@@ -135,7 +150,8 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 // Quitting with Ctrl+Q skips CloseRequested: save here too.
-                if let Some(main) = app.get_webview_window("main") {
+                // A window in the tray was saved when it was hidden.
+                if let Some(main) = app.get_webview_window("main").filter(|w| w.is_visible().unwrap_or(true)) {
                     crate::window_size::save(&main.as_ref().window());
                 }
                 if let Some(hub) = app.try_state::<Arc<Hub>>() {
@@ -214,6 +230,10 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     // Before the main window: its page asks for this first.
     app.manage(Ready::new());
 
+    // Start minimized: only at login, not when the user opens the app.
+    let hidden = saved.start_minimized && crate::autostart::at_login();
+    crate::autostart::refresh(app);
+
     let links = app.clone();
     let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         // The web inspector only in development builds (cargo's debug
@@ -223,6 +243,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         // Logical pixels, so the scale doesn't matter (window_size.rs).
         .inner_size(width, height)
         .min_inner_size(crate::window_size::MIN.0, crate::window_size::MIN.1)
+        .visible(!hidden)
         .additional_browser_args(desktop::WEBVIEW2_ARGS)
         // The saved theme from the first frame: the window's background
         // until the page is drawn, then the page itself.
@@ -246,6 +267,10 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         })
         .build()?;
     info!("Main window created");
+    if hidden {
+        crate::note!("Started with the system, hidden in the tray");
+    }
+    crate::tray::start(app, hidden);
 
     let start = match test_page() {
         Some(path) => Url::from_file_path(path).unwrap_or_else(|_| Url::parse(player::HOME).unwrap()),
@@ -859,6 +884,7 @@ impl Hub {
         state.signed_in = self.status.lock().unwrap().signed_in == Some(true);
         state.account = self.account(state.signed_in);
         self.trace(&state);
+        self.to_tray(&state);
         let _ = self.main.app_handle().emit_to("main", "player-state", &state);
         #[cfg(target_os = "linux")]
         self.mpris.update(state.clone());
@@ -1073,6 +1099,7 @@ impl Hub {
         self.navigation.fetch_add(1, Ordering::SeqCst);
         *self.pending.lock().unwrap() = None;
         self.set_status("loading", "engine page load started");
+        self.to_tray(&PlayerState::default());
         let _ = self.main.app_handle().emit_to("main", "player-state", PlayerState::default());
         *self.queue.lock().unwrap() = QueueState::default();
         let _ = self.main.app_handle().emit_to("main", "queue", crate::music::Queue::default());
@@ -1082,6 +1109,12 @@ impl Hub {
         self.smtc.update(PlayerState::default());
         self.lyrics.reset();
         self.discord.clear();
+    }
+
+    fn to_tray(&self, state: &PlayerState) {
+        if let Some(tray) = self.main.app_handle().try_state::<crate::tray::Tray>() {
+            tray.playing(state);
+        }
     }
 
     fn shutdown(&self) {

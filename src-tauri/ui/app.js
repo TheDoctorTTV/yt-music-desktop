@@ -149,7 +149,7 @@ function showPage(name) {
   placeIndicator();
   if (FEEDS[name]) loadFeed(name);
   if (name === "plugins") refreshPlugins();
-  if (name === "settings") loadYtSettings();
+  if (name === "settings") { loadYtSettings(); loadStartup(); }
 }
 
 function showSection(id) {
@@ -166,11 +166,48 @@ function applySettings() {
   $("#set-sidebar").value = settings.sidebar;
   $("#set-discord").checked = settings.discord;
   renderChannel();
+  renderStartup();
   $("#set-reduce-motion").checked = !!settings.reduceMotion;
   $("#set-reduce-transparency").checked = !!settings.reduceTransparency;
   document.body.classList.toggle("reduce-motion", reduceMotion());
   document.body.classList.toggle("reduce-transparency", !!settings.reduceTransparency);
   requestAnimationFrame(() => placeIndicator(false));
+}
+
+/* Settings → General: the tray, and starting with the system. The latter is
+   the system's own setting, so it's asked for again whenever the page opens. */
+let startup = { tray: false, autostart: false };
+
+function renderStartup() {
+  const noTray = "Your desktop isn't showing a tray icon for the app right now.";
+  const draw = (id, on, usable, tip) => {
+    const input = $(id);
+    input.checked = on;
+    input.disabled = !usable;
+    input.closest(".check").dataset.tip = tip;
+  };
+  draw("#set-close-to-tray", !!settings.closeToTray, startup.tray, startup.tray
+    ? "The window's X hides the app in the tray instead of quitting, and the music keeps playing. To quit, use the tray icon's menu or Ctrl+Q."
+    : noTray);
+  draw("#set-autostart", startup.autostart, true, "Opens the app when you log in to your computer.");
+  draw("#set-start-minimized", !!settings.startMinimized, startup.tray && startup.autostart,
+    !startup.tray ? noTray : startup.autostart
+      ? "When it starts with the system, it stays in the tray until you click the icon."
+      : "Only for when the app starts with the system: turn that on first.");
+}
+
+async function loadStartup() {
+  const now = await call("startup");
+  if (now) { startup = now; renderStartup(); }
+}
+
+async function setAutostart(on) {
+  try {
+    startup = await invoke("set_autostart", { on });
+  } catch (e) {
+    toast(String(e), true);
+  }
+  renderStartup(); // failed: the switch as it really is
 }
 
 async function saveSettings(change) {
@@ -210,6 +247,9 @@ function wireSettings() {
   $("#set-discord").addEventListener("change", (e) => saveSettings({ discord: e.target.checked }));
   $("#set-reduce-motion").addEventListener("change", (e) => saveSettings({ reduceMotion: e.target.checked }));
   $("#set-reduce-transparency").addEventListener("change", (e) => saveSettings({ reduceTransparency: e.target.checked }));
+  $("#set-close-to-tray").addEventListener("change", (e) => saveSettings({ closeToTray: e.target.checked }));
+  $("#set-autostart").addEventListener("change", (e) => setAutostart(e.target.checked));
+  $("#set-start-minimized").addEventListener("change", (e) => saveSettings({ startMinimized: e.target.checked }));
   systemReduceMotion.addEventListener("change", applySettings);
 }
 
@@ -2276,6 +2316,12 @@ function wireReleaseNotes() {
     if (!notes.hidden) { e.preventDefault(); e.stopPropagation(); closeReleaseNotes(); }
     else if (!upd.hidden) { e.preventDefault(); e.stopPropagation(); closeUpdateDialog(false); }
   }, true);
+  // The tray menu's Check for updates: About, and its button.
+  listen("tray-check-updates", () => {
+    if (nowOpen()) closeNow();
+    showPage("about");
+    onUpdateButton();
+  });
   listen("update-progress", (e) => { if (installing) showProgress(e.payload.done, e.payload.total); });
 }
 

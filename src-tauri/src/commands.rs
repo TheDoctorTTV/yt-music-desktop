@@ -292,6 +292,26 @@ pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<
     Ok(saved)
 }
 
+/// What Settings → General's startup and tray switches need to know.
+#[derive(Serialize)]
+pub struct Startup {
+    /// There's a tray icon to hide the window to.
+    tray: bool,
+    /// The app starts with the system (autostart.rs).
+    autostart: bool,
+}
+
+#[tauri::command]
+pub fn startup(app: AppHandle) -> Startup {
+    Startup { tray: crate::tray::available(&app), autostart: crate::autostart::is_on(&app) }
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, on: bool) -> Result<Startup, String> {
+    crate::autostart::set(&app, on)?;
+    Ok(startup(app))
+}
+
 /// YouTube Music's own settings, as the signed-in account has them now.
 #[tauri::command]
 pub async fn yt_settings(app: AppHandle, hub: State<'_, Arc<Hub>>, api: State<'_, Arc<Api>>) -> Result<Vec<Setting>, String> {

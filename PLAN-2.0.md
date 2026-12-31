@@ -319,7 +319,12 @@ Planned above but not in the code yet:
    builds, which are never released.
 5. ~~**YouTube Music settings**~~ *Written, waiting for testing:* see its
    section above.
-6. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
+6. ~~**System tray**~~ *Written, waiting for testing* (`tray.rs`,
+   `autostart.rs`): as in the SmartHome app, with playback in the menu.
+   Settings → General: Close to tray, Start with the system, Start minimized,
+   all off by default.
+7. **Public debug page:** much less than the development one. Not started.
+8. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
    brought up to date. Left: test on CachyOS, Zorin and Windows, including
    the Windows risks below.
 
