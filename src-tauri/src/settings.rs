@@ -39,6 +39,9 @@ pub struct Settings {
     /// A version whose startup update dialog was skipped: it isn't offered
     /// again; the next newer one is.
     pub update_skipped: String,
+    /// The Debug page is on in a release build (seven clicks on About's logo).
+    /// Kept between runs, so the next start is logged from the beginning.
+    pub debug_page: bool,
     /// Debug builds: also save the log to `<cache folder>/logs/` (Debug page).
     pub save_log: bool,
     /// Accessibility: animations become simple fades (also on when the
@@ -65,6 +68,7 @@ impl Default for Settings {
             volume: 1.0,
             update_prerelease: crate::updates::running_prerelease(),
             update_skipped: String::new(),
+            debug_page: false,
             save_log: false,
             reduce_motion: false,
             reduce_transparency: false,

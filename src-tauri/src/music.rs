@@ -320,11 +320,16 @@ impl Play {
 
     /// For the log: "song X, playlist Y, params Z", what there is of it.
     pub fn describe(&self) -> String {
-        [("song", &self.video_id), ("playlist", &self.playlist_id), ("params", &self.params)]
-            .iter()
-            .filter_map(|(name, value)| value.as_ref().map(|v| format!("{name} {v}")))
-            .collect::<Vec<_>>()
-            .join(", ")
+        let id = |kind, id: &Option<String>| id.as_ref().map(|id| crate::log::private(kind, id));
+        [
+            id("song", &self.video_id),
+            id("playlist", &self.playlist_id),
+            self.params.as_ref().map(|p| format!("params {p}")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ")
     }
 
     /// The endpoint YouTube Music's own player understands.
@@ -977,7 +982,7 @@ pub fn page(data: &Value, browse_id: &str) -> Page {
                 .and_then(|p| p.playlist_id.clone())
                 .map(|id| {
                     let params = if id.starts_with("RD") { SHUFFLE_PARAMS_RD } else { SHUFFLE_PARAMS };
-                    crate::note!("Shuffle: {browse_id} doesn't say how, using {params}");
+                    crate::note!("Shuffle: {} doesn't say how, using {params}", crate::log::private("page", browse_id));
                     Play { video_id: None, playlist_id: Some(id), params: Some(params.into()) }
                 })
                 .filter(Play::is_valid);

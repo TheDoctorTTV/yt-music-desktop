@@ -279,9 +279,9 @@ pub fn get_settings(store: State<'_, Store>) -> Settings {
 #[tauri::command]
 pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<Hub>>, settings: Settings) -> Result<Settings, String> {
     // The volume is the player's (Hub::keep_volume saves it); the UI's copy
-    // may be old. Plugins have their own command (set_plugin).
+    // may be old. Plugins and the Debug page have their own commands.
     let current = store.get();
-    let settings = Settings { volume: current.volume, plugins: current.plugins, page_scripts: current.page_scripts, ..settings };
+    let settings = Settings { volume: current.volume, plugins: current.plugins, page_scripts: current.page_scripts, debug_page: current.debug_page, ..settings };
     let before = store.get().save_log;
     let saved = store.set(settings)?;
     hub.set_discord(saved.discord);
@@ -470,10 +470,37 @@ pub fn open_logs(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Every log line kept so far. Empty in release builds.
+/// The last `limit` log lines, or every one that was kept.
 #[tauri::command]
-pub fn debug_logs() -> Vec<String> {
-    log::lines()
+pub fn debug_logs(limit: Option<usize>) -> Vec<String> {
+    log::lines(limit.unwrap_or(usize::MAX))
+}
+
+/// Turns the Debug page of a release build on or off.
+#[tauri::command]
+pub fn set_debug_page(app: AppHandle, store: State<'_, Store>, on: bool) -> Result<(), String> {
+    store.set(Settings { debug_page: on, ..store.get() })?;
+    crate::note!("Debug page turned {}", if on { "on" } else { "off" });
+    log::set_page(on);
+    if on {
+        // The start of the run may be gone from the log by now.
+        crate::diag::system(&app);
+        crate::perf::start(app);
+    }
+    Ok(())
+}
+
+/// Asks where to save the log, and saves it there. False if the user closed
+/// the dialog.
+#[tauri::command]
+pub async fn save_log() -> Result<bool, String> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title("Save the log")
+        .set_file_name(log::file_name())
+        .add_filter("Log", &["log", "txt"]);
+    let Some(file) = dialog.save_file().await else { return Ok(false) };
+    std::fs::write(file.path(), log::text()).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 /// A line from the UI (app.js `dlog`) for the log: page timing, errors.

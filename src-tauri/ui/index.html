@@ -249,32 +249,51 @@
         </div>
       </section>
 
-      <!-- ------------------------------------------------ debug (debug builds only) -->
+      <!-- ------------------------------------------------ debug
+           Debug builds always have it. In a release build, seven clicks on
+           About's logo turn it on (wireLogo), without the data-dev parts:
+           showDebug hides those, or the data-public ones. -->
       <section class="page" id="page-debug">
-        <div class="banner"><h2>Debug</h2><span class="status-pill"><i class="warn"></i><span>Debug build</span></span></div>
+        <div class="banner"><h2>Debug</h2>
+          <span class="status-pill" data-dev><i class="warn"></i><span>Debug build</span></span>
+          <button class="btn outline small banner-btn" id="debug-off" data-public>Turn off</button>
+        </div>
         <div class="body wide">
-          <div class="sub">ENGINE</div>
-          <div class="row-buttons">
-            <button class="btn secondary" data-engine="show">Show engine window</button>
-            <button class="btn secondary" data-engine="reload">Reload engine</button>
+          <div data-public>
+            <p class="hint debug-about">Something wrong? Leave this page on, make it happen again, then save the log and attach it to an issue on GitHub. The log has your system, your package versions and what the app did. It doesn't say who you are or which songs you play. Plugins write their own lines in it, so have a look at those before you share it.</p>
+            <div class="row-buttons">
+              <button class="btn outline small" data-link="https://github.com/TheDoctorTTV/yt-music-desktop/issues/new"><span data-icon="github"></span>Open an issue</button>
+            </div>
           </div>
-          <div class="sub">PERFORMANCE</div>
-          <!-- Every 5 s from perf.rs: the app and its web view processes. -->
-          <div class="perf" id="perf"><p class="muted">Waiting for the first sample…</p></div>
-          <div class="sub">LOG FILE</div>
-          <!-- Saves every log line to <cache folder>/logs/, one file per run
-               (the last 10 are kept). Remembered between runs. -->
-          <div class="log-file">
-            <label class="check"><input type="checkbox" id="set-save-log"><span></span>Save the log to a file</label>
-            <span class="log-path" id="log-path"></span>
-            <button class="btn outline small" id="open-logs"><span data-icon="folder"></span>Open log folder</button>
+          <div data-dev>
+            <div class="sub">ENGINE</div>
+            <div class="row-buttons">
+              <button class="btn secondary" data-engine="show">Show engine window</button>
+              <button class="btn secondary" data-engine="reload">Reload engine</button>
+            </div>
           </div>
-          <div class="sub">CONSOLE</div>
+          <!-- Every 5 s from perf.rs: the app and its web view processes. Linux only. -->
+          <div class="debug-part" id="perf-part">
+            <div class="sub">PERFORMANCE</div>
+            <div class="perf" id="perf"><p class="muted">Waiting for the first sample…</p></div>
+          </div>
+          <div class="debug-part" data-dev>
+            <div class="sub">LOG FILE</div>
+            <!-- Saves every log line to <cache folder>/logs/, one file per run
+                 (the last 10 are kept). Remembered between runs. -->
+            <div class="log-file">
+              <label class="check"><input type="checkbox" id="set-save-log"><span></span>Save the log to a file</label>
+              <span class="log-path" id="log-path"></span>
+              <button class="btn outline small" id="open-logs"><span data-icon="folder"></span>Open log folder</button>
+            </div>
+          </div>
+          <div class="sub">CONSOLE<span data-public> · LAST 100 LINES</span></div>
           <div class="console" id="console"></div>
           <div class="actions">
             <label class="check"><input type="checkbox" id="console-follow" checked><span></span>Follow new lines</label>
             <button class="btn outline" id="console-clear">Clear view</button>
-            <button class="btn primary" id="console-copy">Copy all</button>
+            <button class="btn outline" id="console-copy">Copy all</button>
+            <button class="btn primary" id="save-log">Save log…</button>
           </div>
         </div>
       </section>

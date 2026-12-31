@@ -115,6 +115,8 @@ pub fn run() {
             commands::install_update,
             commands::quit,
             commands::debug_logs,
+            commands::set_debug_page,
+            commands::save_log,
             commands::debug_log,
             commands::debug_engine,
             commands::log_file,
@@ -198,8 +200,6 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         std::env::consts::OS
     );
     crate::diag::system(app);
-    // Debug builds: CPU, memory, disk and video memory every 5 s (perf.rs).
-    crate::perf::start(app.clone());
     // Windows: the exe left over from the last update.
     crate::updates::cleanup_after_update(app);
     let config_dir = app.path().app_config_dir()?;
@@ -207,9 +207,13 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let (width, height) = crate::window_size::load(&config_dir);
     let plugins = Plugins::new(&config_dir, safe_mode());
     let store = settings::Store::load(config_dir);
+    // Release builds: left on, the Debug page keeps the whole log from here.
+    crate::log::set_page(store.get().debug_page);
+    // With a Debug page: CPU, memory and video memory every 5 s (perf.rs).
+    crate::perf::start(app.clone());
     // Debug builds: the log file, if the Debug page's switch is on. Lines
-    // from before this point are written first. Release builds never write
-    // one: their log stays in memory (and on the terminal).
+    // from before this point are written first. Release builds only write one
+    // when the user saves it (commands::save_log).
     if crate::log::DEBUG_BUILD && store.get().save_log {
         set_log_file(app, true);
     }
@@ -290,12 +294,12 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
             let Some(hub) = window.try_state::<Arc<Hub>>() else { return };
             match payload.event() {
                 PageLoadEvent::Started => {
-                    crate::note!("Engine page load started: {}", payload.url());
+                    crate::note!("Engine page load started: {}", crate::log::address(payload.url()));
                     crate::diag::page_started();
                     hub.reset();
                 }
                 PageLoadEvent::Finished => {
-                    crate::note!("Engine loaded {}{}", payload.url().host_str().unwrap_or("(local)"), payload.url().path());
+                    crate::note!("Engine loaded {}", crate::log::address(payload.url()));
                     crate::diag::page_finished(&window);
                     hub.set_status("ready", "page load finished");
                 }
@@ -738,7 +742,7 @@ impl Hub {
         } else if now.duration_since(since) >= Resume::GRACE {
             r.waiting = None;
             if state.position < 1.0 && state.available {
-                crate::note!("Autoplay: {} stayed paused after the song before it; pressing play", state.id);
+                crate::note!("Autoplay: {} stayed paused after the song before it; pressing play", crate::log::private("song", &state.id));
                 player::command(&self.engine, player::PLAY_JS);
             }
         }
@@ -967,10 +971,14 @@ impl Hub {
         // Logged once the title is there too (it arrives a poll later).
         if seen.track != state.id && (state.id.is_empty() || !state.title.is_empty()) {
             if !state.id.is_empty() {
-                crate::note!(
-                    "Track: {} \"{}\" by {} ({}), album \"{}\"",
-                    state.id, state.title, state.artist, clock(state.duration), state.album
-                );
+                // The release log says which song it is by number only.
+                let song = crate::log::private("song", &state.id);
+                let what = if crate::log::DEBUG_BUILD {
+                    format!(" \"{}\" by {}, album \"{}\"", state.title, state.artist, state.album)
+                } else {
+                    String::new()
+                };
+                crate::note!("Track: {song}{what} ({})", clock(state.duration));
             }
             seen.track = state.id.clone();
         }

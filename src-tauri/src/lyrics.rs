@@ -537,7 +537,7 @@ async fn lookup(http: reqwest::Client, api: Arc<Api>, track: Track) -> LyricsVie
     let view = choose(&track, found);
     crate::note!(
         "Lyrics for {}: {} in {} ms",
-        track.id,
+        crate::log::private("song", &track.id),
         if view.status == "found" { format!("{} ({} lines, synced {})", view.provider, view.lines.len(), view.synced) } else { "none found".into() },
         started.elapsed().as_millis()
     );

@@ -114,6 +114,20 @@ The titles, texts and questions are YouTube's own. The rest of YouTube
 Music's settings aren't in the app; change those on music.youtube.com. How it
 works: [How it works](How-it-works#youtube-musics-settings).
 
+## Reporting a problem
+
+1. Open **About** and click the logo seven times. **Debug** appears in the
+   sidebar.
+2. If it's about starting the app, close it and open it again: the page stays
+   on.
+3. Make the problem happen, then press **Save log…** on the Debug page.
+4. [Open an issue](https://github.com/TheDoctorTTV/yt-music-desktop/issues/new)
+   and attach the file.
+
+The log has your system, package versions and what the app did. It doesn't say
+who you are or which songs you play, so name the song yourself if it matters.
+Plugins write their own lines in it: check those before you share it.
+
 ## Plugins
 
 They have [their own page](Plugins).

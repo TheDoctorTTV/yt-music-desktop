@@ -109,11 +109,11 @@ const setFill = (range) => {
 const call = (cmd, args) => invoke(cmd, args).catch((e) => { console.warn(cmd, e); dlog(`${cmd} failed: ${e}`, "WARN"); });
 
 /* Debug builds: a line in the app's log (Debug page console and terminal),
-   prefixed "UI:". Release builds drop it (debug_log ignores it there).
+   prefixed "UI:". Release builds only keep the warnings (debug_log too).
    `ms()` is milliseconds since this page started loading. */
 const ms = () => Math.round(performance.now());
 function dlog(message, level = "INFO") {
-  if (info.debug === false) return;
+  if (info.debug === false && level !== "WARN") return;
   invoke("debug_log", { level, message }).catch(() => {});
 }
 dlog(`script started at ${ms()} ms`);
@@ -2743,7 +2743,8 @@ function commentEl(c) {
 }
 
 /* ================================================================ debug page */
-const MAX_CONSOLE_LINES = 2000;
+/** The console only shows the end of the log; Copy all and Save log have all of it. */
+const consoleLines = () => (info.debug ? 2000 : 100);
 
 function consoleLine(text) {
   // "   12.345 INFO  message"
@@ -2765,20 +2766,28 @@ function appendConsole(lines) {
   const frag = document.createDocumentFragment();
   lines.forEach((l) => frag.append(consoleLine(l)));
   box.append(frag);
-  while (box.childElementCount > MAX_CONSOLE_LINES) box.firstElementChild.remove();
+  while (box.childElementCount > consoleLines()) box.firstElementChild.remove();
   if ($("#console-follow").checked) box.scrollTop = box.scrollHeight;
 }
 
-/** The Debug page's Performance card: totals, the GPU, and each process. */
+/** The Debug page's Performance part: totals, and in debug builds also disk,
+    threads, the GPU and each process. The log has those in every build. */
 function renderPerf(p) {
   const n = (v, digits = 0) => (v === null || v === undefined ? "—" : v.toFixed(digits));
   const tile = (label, value, sub) => h("div", { class: "perf-tile" },
     h("div", { class: "perf-label" }, label), h("div", { class: "perf-value" }, value), sub ? h("div", { class: "perf-sub" }, sub) : null);
+  const vram = p.vramMb === null || p.vramMb === undefined ? "—" : `${n(p.vramMb)} MB`;
+  const free = `system ${n(p.sysFreeMb / 1024, 1)} of ${n(p.sysTotalMb / 1024, 1)} GB free`;
+  if (!info.debug) {
+    $("#perf").replaceChildren(h("div", { class: "perf-tiles" },
+      tile("CPU", `${n(p.cpu, 1)}%`, "of one core"), tile("Memory", `${n(p.ramMb)} MB`, free), tile("Video memory", vram)));
+    return;
+  }
   const g = p.gpu;
   const tiles = h("div", { class: "perf-tiles" },
     tile("CPU", `${n(p.cpu, 1)}%`, "of one core"),
-    tile("Memory", `${n(p.ramMb)} MB`, `system ${n(p.sysFreeMb / 1024, 1)} of ${n(p.sysTotalMb / 1024, 1)} GB free`),
-    tile("Video memory", p.vramMb === null || p.vramMb === undefined ? "—" : `${n(p.vramMb)} MB`, g ? `GPU ${n(g.busy)}% busy` : "no GPU numbers"),
+    tile("Memory", `${n(p.ramMb)} MB`, free),
+    tile("Video memory", vram, g ? `GPU ${n(g.busy)}% busy` : "no GPU numbers"),
     tile("Disk", `${n(p.readKbs)} / ${n(p.writeKbs)}`, "KB/s read / write"),
     tile("Threads", String(p.threads), `up ${Math.floor(p.uptime / 60)} min`));
   const rows = p.procs.map((x) => h("tr", {},
@@ -2800,17 +2809,69 @@ async function showLogFile() {
   $("#log-path").title = path || "";
 }
 
-async function setupDebug() {
+/** There's a Debug page: always in debug builds, else once it's turned on. */
+const debugOn = () => !!info.debug || !!settings.debugPage;
+
+/** Shows the Debug page in the sidebar, and what it has in this build. */
+async function showDebug() {
+  $$("[data-dev]").forEach((el) => { el.hidden = !info.debug; });
+  $$("[data-public]").forEach((el) => { el.hidden = !!info.debug; });
+  $("#perf-part").hidden = info.os !== "linux"; // perf.rs has no numbers elsewhere
   $('.nav-item[data-page="debug"]').hidden = false;
-  showLogFile();
+  placeIndicator(false);
+  if (info.debug) showLogFile();
+  $("#console").replaceChildren();
+  appendConsole(await invoke("debug_logs", { limit: consoleLines() }));
+}
+
+function hideDebug() {
+  $('.nav-item[data-page="debug"]').hidden = true;
+  $("#console").replaceChildren();
+  $("#perf").replaceChildren(h("p", { class: "muted" }, "Waiting for the first sample…"));
+  if (currentPage === "debug") showPage("about");
+  placeIndicator(false);
+}
+
+/** Release builds: turns the page on or off, and remembers it. */
+async function setDebugPage(on) {
+  try {
+    await invoke("set_debug_page", { on });
+  } catch (e) {
+    toast(`Couldn't turn the Debug page ${on ? "on" : "off"}: ${e}`, true);
+    return;
+  }
+  settings.debugPage = on;
+  if (on) await showDebug(); else hideDebug();
+  toast(on ? "The Debug page is on. It's in the sidebar." : "The Debug page is off");
+}
+
+/** Seven clicks on About's logo turn the Debug page on, as Android does it. */
+function wireLogo() {
+  const CLICKS = 7;
+  let clicks = 0, timer = 0;
+  $(".about-icon").addEventListener("click", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { clicks = 0; }, 2000);
+    clicks++;
+    const left = CLICKS - clicks;
+    if (left > 0) {
+      if (left <= 3 && !debugOn()) toast(`${left} more ${left === 1 ? "click" : "clicks"} for the Debug page`);
+      return;
+    }
+    clicks = 0;
+    if (debugOn()) toast("No need, the Debug page is already on.");
+    else setDebugPage(true);
+  });
+}
+
+async function wireDebug() {
+  wireLogo();
+  $("#debug-off").addEventListener("click", () => setDebugPage(false));
   $("#set-save-log").addEventListener("change", async (e) => {
     await saveSettings({ saveLog: e.target.checked });
     showLogFile();
   });
   $("#open-logs").addEventListener("click", () => call("open_logs"));
-  await listen("perf", (e) => renderPerf(e.payload));
-  appendConsole(await invoke("debug_logs"));
-  await listen("log-line", (e) => appendConsole([e.payload]));
   $$("[data-engine]").forEach((b) => b.addEventListener("click", () => call("debug_engine", { action: b.dataset.engine })));
   $("#console-clear").addEventListener("click", () => { $("#console").innerHTML = ""; });
   $("#console-copy").addEventListener("click", async () => {
@@ -2826,6 +2887,21 @@ async function setupDebug() {
     const btn = $("#console-copy");
     btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy all"; }, 1200);
   });
+  // Asks where to save it; the button waits for the answer.
+  $("#save-log").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      if (await invoke("save_log")) toast("Log saved");
+    } catch (err) {
+      toast(`Couldn't save the log: ${err}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  if (debugOn()) await showDebug();
+  await listen("perf", (e) => { if (debugOn()) renderPerf(e.payload); });
+  await listen("log-line", (e) => { if (debugOn()) appendConsole([e.payload]); });
 }
 
 /* ================================================================ start */
@@ -2862,7 +2938,7 @@ async function start() {
   applySettings();
   // The update channel is a setting, so this waits for settings.
   scheduleUpdateChecks();
-  if (info.debug) await setupDebug();
+  await wireDebug();
 
   await listen("player-state", (e) => renderPlayer(e.payload));
   await listen("queue", (e) => onQueue(e.payload));

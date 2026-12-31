@@ -323,7 +323,9 @@ Planned above but not in the code yet:
    `autostart.rs`): as in the SmartHome app, with playback in the menu.
    Settings → General: Close to tray, Start with the system, Start minimized,
    all off by default.
-7. **Public debug page:** much less than the development one. Not started.
+7. ~~**Public debug page**~~ *Written, waiting for testing:* seven clicks on
+   About's logo. Performance totals (Linux), the last 100 log lines, Save log;
+   no engine buttons. The log is anonymous.
 8. **Release 2.0.0** (milestone 6): CHANGELOG.md's `[Unreleased]` is
    brought up to date. Left: test on CachyOS, Zorin and Windows, including
    the Windows risks below.

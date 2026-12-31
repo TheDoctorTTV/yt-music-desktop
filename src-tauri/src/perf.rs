@@ -1,4 +1,5 @@
-//! How the app is running (debug builds only): CPU, memory, disk I/O and
+//! How the app is running (only with a Debug page: debug builds, or once
+//! it's turned on): CPU, memory, disk I/O and
 //! video memory for the app and the web view processes it starts
 //! (WebKitWebProcess for each window, WebKitNetworkProcess), and the GPU.
 //!
@@ -14,14 +15,13 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
-
-use crate::info;
 
 const EVERY: Duration = Duration::from_secs(5);
 const LOG_EVERY: u32 = 6; // samples: a log line every 30 s
@@ -71,9 +71,10 @@ pub struct Sample {
     pub uptime: f64,
 }
 
-/// Starts sampling (debug builds, Linux).
+/// Starts sampling, if there's a Debug page (Linux). It stops by itself when
+/// the page is turned off.
 pub fn start(app: AppHandle) {
-    if !crate::log::DEBUG_BUILD || !cfg!(target_os = "linux") {
+    if !crate::log::page_on() || !cfg!(target_os = "linux") || RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::Builder::new()
@@ -81,6 +82,8 @@ pub fn start(app: AppHandle) {
         .spawn(move || run(app))
         .ok();
 }
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
 
 fn run(app: AppHandle) {
     let started = Instant::now();
@@ -91,12 +94,18 @@ fn run(app: AppHandle) {
     let _ = sample(&mut last, Duration::ZERO, started);
     loop {
         std::thread::sleep(EVERY);
+        if !crate::log::page_on() {
+            RUNNING.store(false, Ordering::SeqCst);
+            // Turned on again just now, when this still looked busy.
+            start(app);
+            return;
+        }
         let elapsed = last_at.elapsed();
         last_at = Instant::now();
         let s = sample(&mut last, elapsed, started);
         let _ = app.emit_to("main", "perf", &s);
         if count % LOG_EVERY == 0 {
-            info!("{}", summary(&s));
+            crate::note!("{}", summary(&s));
         }
         count += 1;
     }

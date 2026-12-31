@@ -1,31 +1,42 @@
 //! Logging, in two depths:
 //!
-//!   release builds  `note!` (essential events) and `warn!` (problems), kept
-//!                   in memory and printed live on the terminal (stderr),
-//!                   never written to a file, and redacted: tokens, cookies,
-//!                   email addresses and the home folder are taken out. For
-//!                   technical users (and AI helpers) to follow what the app
-//!                   does, e.g. by starting it from a terminal.
+//!   release builds  `note!` (essential events) and `warn!` (problems),
+//!                   printed live on the terminal (stderr) and kept in
+//!                   memory: the last 100 lines, or the whole run while the
+//!                   Debug page is on, which can save them where the user
+//!                   picks. Anonymous: tokens, cookies, email addresses and
+//!                   the home folder are taken out, and songs and playlists
+//!                   are only numbered (`private`).
 //!   debug builds    everything (`debug!`, `info!` too), on the terminal and
 //!                   the Debug page's console; to the same file when "Save
 //!                   the log to a file" is on (the last 10 files are kept,
 //!                   each at most 10 MB). Only secrets (cookies, the sign-in
 //!                   header) are taken out.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Url};
 
 /// True in debug builds: shows the Debug page and turns on full logging.
 pub const DEBUG_BUILD: bool = cfg!(feature = "debug-page");
 
-const KEEP_LINES: usize = 2000;
+/// Lines kept in memory while the Debug page is off.
+const KEEP_OFF: usize = 100;
+/// And while it's on: the whole run. The limit is only there so that a plugin
+/// that never stops logging can't fill the memory.
+const KEEP_ON: usize = 50_000;
+
+/// The user turned the Debug page on (release builds).
+static PAGE: AtomicBool = AtomicBool::new(false);
+/// Lines that made room for newer ones.
+static DROPPED: AtomicUsize = AtomicUsize::new(0);
 
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -51,16 +62,33 @@ pub fn attach(app: AppHandle) {
     let _ = APP.set(app);
 }
 
+/// There's a Debug page: always in debug builds, else once it's turned on.
+pub fn page_on() -> bool {
+    DEBUG_BUILD || PAGE.load(Ordering::SeqCst)
+}
+
+/// The Debug page was turned on or off, or was on when the app last closed.
+pub fn set_page(on: bool) {
+    PAGE.store(on, Ordering::SeqCst);
+    trim(&mut LINES.lock().unwrap());
+}
+
+fn trim(lines: &mut VecDeque<String>) {
+    let extra = lines.len().saturating_sub(if page_on() { KEEP_ON } else { KEEP_OFF });
+    if extra > 0 {
+        lines.drain(..extra);
+        DROPPED.fetch_add(extra, Ordering::SeqCst);
+    }
+}
+
 pub fn write(level: &str, message: String) {
     let elapsed = START.get_or_init(Instant::now).elapsed().as_secs_f64();
     let line = redact(&format!("{elapsed:>9.3} {level:<5} {message}"), !DEBUG_BUILD);
     eprintln!("{line}");
     {
         let mut lines = LINES.lock().unwrap();
-        if lines.len() >= KEEP_LINES {
-            lines.pop_front();
-        }
         lines.push_back(line.clone());
+        trim(&mut lines);
     }
     if let Some((_, file)) = FILE.lock().unwrap().as_mut() {
         let mut written = WRITTEN.lock().unwrap();
@@ -72,7 +100,7 @@ pub fn write(level: &str, message: String) {
             }
         }
     }
-    if DEBUG_BUILD {
+    if page_on() {
         if let Some(app) = APP.get() {
             let _ = app.emit_to("main", "log-line", line);
         }
@@ -103,9 +131,49 @@ pub fn redact(line: &str, full: bool) -> String {
             out = out.replace(home, "~");
         }
         out = EMAIL.replace_all(&out, "[email]").into_owned();
-        out = TOKEN.replace_all(&out, "[token]").into_owned();
+        // Names like MUSIC_DYNAMIC_QUEUE aren't tokens, however long.
+        let name = |t: &str| t.chars().all(|c| c.is_ascii_uppercase() || c == '_');
+        out = TOKEN
+            .replace_all(&out, |c: &regex::Captures| if name(&c[0]) { c[0].to_string() } else { "[token]".into() })
+            .into_owned();
     }
     out
+}
+
+/// A song, playlist or page for the log. Debug builds show its ID; in release
+/// builds each one only gets a number for this run ("song #2"), so the log
+/// can be followed without showing what someone listens to.
+pub fn private(kind: &'static str, id: &str) -> String {
+    if DEBUG_BUILD {
+        format!("{kind} {id}")
+    } else {
+        format!("{kind} #{}", number(kind, id))
+    }
+}
+
+fn number(kind: &'static str, id: &str) -> usize {
+    static SEEN: LazyLock<Mutex<HashMap<&'static str, HashMap<String, usize>>>> = LazyLock::new(Mutex::default);
+    let mut seen = SEEN.lock().unwrap();
+    let ids = seen.entry(kind).or_default();
+    let next = ids.len() + 1;
+    *ids.entry(id.to_string()).or_insert(next)
+}
+
+/// A web address for the log. Release builds leave out what could say who or
+/// what it's about: only the site and the kind of page are left.
+pub fn address(url: &Url) -> String {
+    if DEBUG_BUILD {
+        url.to_string()
+    } else {
+        short_address(url)
+    }
+}
+
+fn short_address(url: &Url) -> String {
+    let site = url.host_str().unwrap_or("(local)");
+    let kind = url.path_segments().and_then(|mut parts| parts.next()).unwrap_or_default();
+    let known = kind.len() <= 24 && kind.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    format!("{site}/{}", if known { kind } else { "…" })
 }
 
 /// Saves the log to `dir` (the cache folder's `logs`), or stops (None).
@@ -177,9 +245,29 @@ fn timestamp(at: SystemTime) -> String {
     format!("{year:04}-{month:02}-{day:02}_{:02}-{:02}-{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
-/// The lines kept so far (debug builds only), oldest first.
-pub fn lines() -> Vec<String> {
-    LINES.lock().unwrap().iter().cloned().collect()
+/// The last `limit` lines kept so far, oldest first.
+pub fn lines(limit: usize) -> Vec<String> {
+    let lines = LINES.lock().unwrap();
+    lines.iter().skip(lines.len().saturating_sub(limit)).cloned().collect()
+}
+
+/// The whole log for a file: when it was saved, then every line kept.
+pub fn text() -> String {
+    let mut text = format!("YouTube Music Desktop {}, log saved {} UTC\n", env!("CARGO_PKG_VERSION"), timestamp(SystemTime::now()));
+    match DROPPED.load(Ordering::SeqCst) {
+        0 => {}
+        n => text.push_str(&format!("({n} earlier lines weren't kept)\n")),
+    }
+    for line in lines(usize::MAX) {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    text
+}
+
+/// The name to suggest for that file.
+pub fn file_name() -> String {
+    format!("youtube-music-desktop-{}.log", timestamp(SystemTime::now()))
 }
 
 /// Detail for the Debug page. Compiled out of release builds.
@@ -235,6 +323,32 @@ mod tests {
         assert!(release.contains("[token]") && release.contains("[email]") && !release.contains("example.com"));
         // Debug builds keep tokens (they help following a request).
         assert!(redact("continuation 4qmFsgKlAhIMRkVtdXNpY19ob21lGpQCQ0FONnlnRkhUVE40", false).contains("4qmF"));
+    }
+
+    #[test]
+    fn long_names_stay_readable() {
+        let name = "ENABLE_CROSS_DEVICE_QUEUE_RESTORATION_ON_SHARED_DEVICE";
+        assert!(redact(name, true).contains(name));
+    }
+
+    #[test]
+    fn songs_are_numbered_and_addresses_cut() {
+        assert_eq!((number("song", "a"), number("song", "b"), number("song", "a")), (1, 2, 1));
+        assert_eq!(number("playlist", "b"), 1);
+        let short = |url: &str| short_address(&Url::parse(url).unwrap());
+        assert_eq!(short("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PLme"), "music.youtube.com/watch");
+        assert_eq!(short("https://music.youtube.com/"), "music.youtube.com/");
+        assert_eq!(short("https://music.youtube.com/@someone"), "music.youtube.com/…");
+        assert_eq!(short("https://music.youtube.com/channel/UCabc"), "music.youtube.com/channel");
+    }
+
+    #[test]
+    fn the_page_decides_how_much_is_kept() {
+        let mut lines: VecDeque<String> = (0..KEEP_OFF + 5).map(|n| n.to_string()).collect();
+        trim(&mut lines);
+        // Debug builds always keep everything.
+        let first = if DEBUG_BUILD { "0" } else { "5" };
+        assert_eq!(lines.front().map(String::as_str), Some(first));
     }
 
     #[test]

@@ -102,18 +102,19 @@ pub fn show(app: &AppHandle) {
 
 /// Open a link in the user's browser.
 pub fn open_url(app: &AppHandle, url: &str) {
+    let address = || tauri::Url::parse(url).map(|u| crate::log::address(&u)).unwrap_or_default();
     #[cfg(target_os = "linux")]
     {
         let _ = app;
         if let Err(e) = open_url_clean_env(url) {
-            crate::warn!("Couldn't open {url}: {e}");
+            crate::warn!("Couldn't open {}: {e}", address());
         }
     }
     #[cfg(not(target_os = "linux"))]
     {
         use tauri_plugin_opener::OpenerExt;
         if let Err(e) = app.opener().open_url(url, None::<&str>) {
-            crate::warn!("Couldn't open {url}: {e}");
+            crate::warn!("Couldn't open {}: {e}", address());
         }
     }
 }

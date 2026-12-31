@@ -28,6 +28,10 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tokio = {version = "1", features = ["sync", "time", "macros", "rt-multi-thread"]}
 regex = "1"
+# The Save dialog of the Debug page: the desktop's own (its portal on Linux).
+# Not tauri-plugin-dialog: that also replaces alert() and confirm() in
+# YouTube's page.
+rfd = {version = "0.18", default-features = false, features = ["xdg-portal"]}
 # SAPISIDHASH for signed-in API requests (api.rs).
 sha1_smol = "1"
 # Lyrics (lyrics.rs): comparing titles and lines.

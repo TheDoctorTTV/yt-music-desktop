@@ -18,6 +18,14 @@ new empty `[Unreleased]` above it.
   AppIndicator extension.
 - Settings → General: Close to tray (the window's X hides the app and the music
   keeps playing), Start with the system and Start minimized. All off at first.
+- A hidden Debug page for reporting problems: click the logo on About seven
+  times. It shows how much CPU and memory the app uses (Linux) and the end of
+  its log, and saves the log where you want. It stays on until you turn it off,
+  so the next start is logged too.
+
+### Changed
+- The log no longer says which songs you play: songs and playlists are only
+  numbered. It has your system's and packages' versions now.
 
 ## [2.0.0-beta7] - 2026-12-31
 

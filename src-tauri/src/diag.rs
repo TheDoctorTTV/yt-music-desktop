@@ -1,8 +1,9 @@
-//! Debug builds only: what the log records about the system, the app and the
-//! engine page, so a log on its own shows what's running and where startup
-//! time goes. Every function here returns at once in release builds.
+//! What the log records about the system, the app and the engine page, so a
+//! log on its own shows what's running and where startup time goes. Only
+//! system() does anything in release builds.
 //!
-//!   system()           once at startup: OS, CPU, memory, GPU, display, web view, paths
+//!   system()           at startup, and when the Debug page is turned on: OS,
+//!                      CPU, memory, GPU, display, web view, package versions
 //!   page_started()     the engine began loading a page
 //!   page_finished()    ... and finished: how long, plus the page's own timing
 //!                      (server, DOM ready, load, slowest downloads, ytcfg present)
@@ -57,11 +58,18 @@ const PAGE_TIMING_JS: &str = r#"(() => {
   };
 })()"#;
 
-/// Logs everything useful about the machine and this run.
+/// Logs everything useful about the machine and this run: nothing that says
+/// who uses it. In release builds from another thread, so the start doesn't
+/// wait for it.
 pub fn system(app: &AppHandle) {
-    if !DEBUG_BUILD {
-        return;
+    if DEBUG_BUILD {
+        return describe(app);
     }
+    let app = app.clone();
+    std::thread::spawn(move || describe(&app));
+}
+
+fn describe(app: &AppHandle) {
     crate::note!("App: {} {}, Tauri {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), tauri::VERSION);
     crate::note!(
         "Web view: {}",
@@ -88,6 +96,76 @@ pub fn system(app: &AppHandle) {
     crate::note!("Cache folder: {}", dir(path.app_cache_dir()));
     let env = |name: &str| std::env::var(name).unwrap_or_default();
     crate::note!("Locale: LANG={} LC_ALL={}", env("LANG"), env("LC_ALL"));
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| crate::note!("Packages: {}", packages()));
+}
+
+/// The versions of the app's package and of what it runs on, from the
+/// system's package manager. The GStreamer ones matter most: without them
+/// there's no sound.
+#[cfg(target_os = "linux")]
+fn packages() -> String {
+    // Program, arguments, names. In this order: a system can have another
+    // one's tools installed too.
+    let managers: [(&str, &[&str], &[&str]); 3] = [
+        (
+            "/usr/bin/pacman",
+            &["-Q"],
+            &["yt-music-desktop", "webkit2gtk-4.1", "gtk3", "gstreamer", "gst-plugins-base", "gst-plugins-good", "gst-plugins-bad", "gst-libav"],
+        ),
+        (
+            "/usr/bin/dpkg-query",
+            &["-W", "-f=${Package} ${Version}\\n"],
+            &[
+                "yt-music-desktop",
+                "libwebkit2gtk-4.1-0",
+                "libgtk-3-0t64",
+                "libgtk-3-0",
+                "gstreamer1.0-plugins-base",
+                "gstreamer1.0-plugins-good",
+                "gstreamer1.0-plugins-bad",
+                "gstreamer1.0-libav",
+            ],
+        ),
+        (
+            "/usr/bin/rpm",
+            &["-q", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\\n"],
+            &[
+                "yt-music-desktop",
+                "webkit2gtk4.1",
+                "gtk3",
+                "gstreamer1-plugins-base",
+                "gstreamer1-plugins-good",
+                "gstreamer1-plugins-bad-free",
+                "gstreamer1-plugin-libav",
+            ],
+        ),
+    ];
+    let Some((program, args, names)) = managers.into_iter().find(|(program, ..)| std::path::Path::new(program).exists()) else {
+        return "no known package manager".into();
+    };
+    match std::process::Command::new(program).args(args).args(names).env("LC_ALL", "C").output() {
+        Ok(output) => package_list(&String::from_utf8_lossy(&output.stdout), names),
+        Err(e) => format!("couldn't ask {program}: {e}"),
+    }
+}
+
+/// "name version" lines as one line, and which GStreamer packages are missing.
+#[cfg(target_os = "linux")]
+fn package_list(output: &str, names: &[&str]) -> String {
+    let found: Vec<(&str, &str)> = output
+        .lines()
+        .filter_map(|line| line.trim().split_once(' '))
+        // rpm says "package x is not installed" here; dpkg leaves the version out.
+        .filter(|(name, version)| names.contains(name) && !version.trim().is_empty())
+        .collect();
+    let mut list: Vec<String> = found.iter().map(|(name, version)| format!("{name} {version}")).collect();
+    let missing = names.iter().filter(|n| n.starts_with("gst") && !found.iter().any(|(name, _)| name == *n));
+    list.extend(missing.map(|name| format!("{name} NOT INSTALLED")));
+    if list.is_empty() {
+        list.push("none found".into());
+    }
+    list.join(", ")
 }
 
 /// Writes an API reply to `<cache>/debug-replies/<name>.json`, replacing the
@@ -326,4 +404,18 @@ pub fn audio_streams(reason: &'static str) {
             crate::debug!("Audio stream ({reason}): the app has none");
         }
     });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packages_are_listed_with_whats_missing() {
+        let names = ["yt-music-desktop", "gtk3", "gst-libav"];
+        assert_eq!(package_list("gtk3 1:3.24-2\n", &names), "gtk3 1:3.24-2, gst-libav NOT INSTALLED");
+        let rpm = "package yt-music-desktop is not installed\ngtk3 3.24-1\ngst-libav 1.24-1\n";
+        assert_eq!(package_list(rpm, &names), "gtk3 3.24-1, gst-libav 1.24-1");
+        assert_eq!(package_list("gtk3 \n", &["gtk3"]), "none found");
+    }
 }

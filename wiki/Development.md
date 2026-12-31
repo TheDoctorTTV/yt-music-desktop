@@ -8,31 +8,59 @@ Close any installed copy first; only one copy runs at a time.
 
 ## The log (every build)
 
-Release builds keep a log too, for technical users and AI helpers to follow
-what the app does. It stays in memory (the last 2000 lines) and is printed
-live on the terminal (stderr), so it's seen by starting the app from one;
-it's never written to a file and isn't shown anywhere in the interface.
+Release builds keep a log too, for reporting problems and for technical users
+and AI helpers to follow what the app does. It's printed live on the terminal
+(stderr) and kept in memory:
+
+| | Kept in memory |
+|---|---|
+| Debug page off | The last 100 lines |
+| Debug page on | The whole run (at most 50,000 lines, in case a plugin never stops logging) |
+
 On Windows the exe is a GUI program, which Windows doesn't connect to the
 terminal that started it, so at start-up it attaches to that terminal
 (`desktop::attach_parent_console`): started from Command Prompt or
 PowerShell, the log appears there (press Enter after the app closes to get
 the prompt back); started with a double click, nothing changes; with the
-output redirected (`2> log.txt`) it goes to the file. Debug builds can also
-save to a file (the Debug page).
+output redirected (`2> log.txt`) it goes to the file.
 
 It has only the essential lines (`note!` and `warn!` in `log.rs`): the app
-and system (version, OS, web view, GPU, display), the engine's state and page
-loads, signed in or out (never who), each play request (and a warning if
-nothing starts), each song and play/pause, ads and Skip ad, lyrics
+and system (version, OS, web view, GPU, display, and on Linux the versions of
+the packages it runs on, with any missing GStreamer ones), the engine's state
+and page loads, signed in or out (never who), each play request (and a warning
+if nothing starts), each song and play/pause, ads and Skip ad, lyrics
 sources, update checks, settings changes, plugins (how many, which are
 on, why one can't be used, what their page scripts log), and every problem, including the
 UI's own warnings. Debug builds add everything else (`info!`, `debug!`).
 
-**Redaction** (`log::redact`, on every line before it's printed or saved):
-cookies and the sign-in header (`SAPISIDHASH`) in every build; in release
-builds also long tokens (continuation, feedback, visitor IDs) as `[token]`,
-email addresses as `[email]`, and the home folder's path as `~`. The account
-name is only logged in debug builds.
+**Anonymous in release builds:**
+
+- `log::redact`, on every line before it's printed or kept: long tokens
+  (continuation, feedback, visitor IDs) become `[token]`, email addresses
+  `[email]`, and the home folder's path `~`. Cookies and the sign-in header
+  (`SAPISIDHASH`) are taken out in every build.
+- `log::private`: songs, playlists and pages only get a number for that run
+  (`song #2`), so the log can be followed without showing what someone listens
+  to. Use it for every ID in a `note!` or `warn!`.
+- `log::address`: web addresses are cut to the site and the kind of page.
+- The account name is only logged in debug builds.
+- Plugins can log anything. The Debug page says so.
+
+## The Debug page in release builds
+
+Off and hidden at first. Seven clicks on the logo in About turn it on; its
+Turn off button hides it again. It's remembered (`debugPage` in
+settings.json), so with it on, the next start is logged from the beginning.
+
+- **Performance** (Linux): CPU, memory and video memory of the app and its web
+  views, every 5 seconds. The numbers for each process are in the log's
+  `Perf:` lines, every 30 seconds. Nothing is measured while the page is off.
+- **Console:** the last 100 lines. **Copy all** and **Save log…** have
+  everything that was kept. Save asks where, with the desktop's own dialog
+  (`rfd`, through its portal on Linux).
+
+To try it, build a release (`cargo tauri build --no-bundle`): debug builds
+always have the page below instead.
 
 ## Debug builds
 
@@ -56,7 +84,7 @@ place as the release build. The Cargo feature `debug-page` gives it:
   NVIDIA, from `nvidia-smi`'s process table; the GPU's own use and memory
   (all apps) from `nvidia-smi` or AMD's sysfs. The Debug page shows it live
   (tiles and a table per process), and every 30 s a `Perf:` line goes to the
-  log with the totals and each process. Release builds don't sample.
+  log with the totals and each process.
 - **Save the log to a file** (Debug page, remembered in settings.json as
   `saveLog`): every line also goes to
   `~/.cache/net.thedoctorttv.ytmusicdesktop/logs/ytmd-<date>_<time>.log`
@@ -101,16 +129,15 @@ something changed it while it played.
 `Volume: putting back` marks when `keep_volume` undoes a change. Muting and
 unmuting within 50 ms isn't logged: YouTube's player does it all the time.
 
-Release builds have neither the Debug page nor the detailed log: they keep
-only the essential, redacted log (see "The log" above). CI builds release
-files only.
+Release builds don't have the detailed log, the engine buttons or the log
+file switch. CI builds release files only.
 
 Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 
 ## Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume, plugins, YouTube Music settings, tray menu, startup entry
+cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume, plugins, YouTube Music settings, tray menu, startup entry, what the log keeps and hides
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```

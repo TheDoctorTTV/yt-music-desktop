@@ -3,7 +3,8 @@ An unofficial YouTube Music desktop app for Linux and Windows. To install it, se
 
 ## Using the app
 
-- **[Features](Features)**: media controls, lyrics, Discord
+- **[Features](Features)**: media controls, tray, lyrics, Discord, reporting a
+  problem
 - **[Plugins](Plugins)**: install plugins, or write your own
 - **[Installing and updating](Installing-and-updating)**: what the install
   script does and how to undo it, pre-releases, where files are kept
