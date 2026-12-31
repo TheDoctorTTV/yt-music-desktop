@@ -31,7 +31,8 @@ Then install the app:
 | Ubuntu, Debian | `sudo apt update && sudo apt install yt-music-desktop` |
 | Fedora | `sudo dnf install --refresh yt-music-desktop`<br>To update: `sudo dnf upgrade --refresh yt-music-desktop` |
 
-What the script does, and how to undo it: [Docs.md](Docs.md#package-repositories).
+What the script does, and how to undo it:
+[Installing and updating](https://github.com/TheDoctorTTV/yt-music-desktop/wiki/Installing-and-updating).
 
 ### Windows
 
@@ -46,7 +47,9 @@ cd src-tauri
 cargo tauri build --no-bundle   # -> target/release/youtube-music-desktop
 ```
 
-See [Docs.md](Docs.md#building) for what to install first, other builds, features, and development notes.
+See [Building](https://github.com/TheDoctorTTV/yt-music-desktop/wiki/Building) for what to install first and other
+builds. Features, plugins and development notes are in the
+[wiki](https://github.com/TheDoctorTTV/yt-music-desktop/wiki) too.
 
 ## License
 

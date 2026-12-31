@@ -15,7 +15,7 @@
 //!
 //! Only free sources that let other apps use them: SimpMusic answers "only
 //! available to SimpMusic clients", Genius, KuGou and Lyrics.ovh were
-//! dropped (Docs.md, Lyrics).
+//! dropped (wiki/Features.md, Lyrics).
 //!
 //! Runs as one async task: player updates and finished lookups arrive as
 //! messages. Lookups run only while the Lyrics tab is open, and results are

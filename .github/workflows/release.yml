@@ -10,7 +10,7 @@
 #           └─► windows  (debian:13 container)                  ─┘
 #
 # Pre-release or latest comes from `prerelease` under [package.metadata] in
-# src-tauri/Cargo.toml. Details: Docs.md, "Releases".
+# src-tauri/Cargo.toml. Details: wiki/Releases.md.
 #
 # Nothing is cached between runs. A tag can only read caches saved on main,
 # releases are often tagged on other branches, and GitHub deletes a cache after

@@ -1,7 +1,7 @@
 # Publishes the signed pacman, apt and dnf repositories to GitHub Pages, from
 # the packages in the GitHub releases. Runs after every release (release.yml), or
 # with the "Run workflow" button once this file is on the default branch.
-# Setup and details: Docs.md, "Package repositories".
+# Setup and details: wiki/Releases.md, "Package repositories".
 name: Package repositories
 
 on:

@@ -25,7 +25,7 @@ url=${url%/}
 fail() { echo "Error: $*" >&2; exit 1; }
 
 [[ $# == 1 ]] || fail "Usage: $0 <output folder>"
-[[ -n "${PACMAN_SIGNING_KEY:-}" ]] || fail "PACMAN_SIGNING_KEY is empty. Add it as a repository secret (Docs.md, \"Package repositories\")."
+[[ -n "${PACMAN_SIGNING_KEY:-}" ]] || fail "PACMAN_SIGNING_KEY is empty. Add it as a repository secret (wiki/Releases.md, \"Package repositories\")."
 mkdir -p "$1"
 out=$(readlink -f "$1")
 work=$(mktemp -d)

@@ -1,6 +1,6 @@
 //! Plugins: folders in `<config folder>/plugins/`, each with a plugin.json
 //! and a style.css (for the UI), a page.js (for the engine's YouTube Music
-//! page) or both. See "Plugins" in Docs.md.
+//! page) or both. See "Plugins" in wiki/How-it-works.md.
 //!
 //! A page.js can do anything the signed-in user can on YouTube Music, so it
 //! only runs once the user has said yes to a warning.

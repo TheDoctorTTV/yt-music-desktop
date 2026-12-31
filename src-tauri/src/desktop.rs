@@ -4,7 +4,7 @@
 use tauri::{AppHandle, Manager};
 
 /// Display backend and WebKit renderer for Linux. See "Linux display and GPU
-/// rendering" in Docs.md.
+/// rendering" in wiki/How-it-works.md.
 #[cfg(target_os = "linux")]
 pub fn linux_display_setup() {
     use std::env;
