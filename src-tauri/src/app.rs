@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::webview::{Color, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -24,11 +24,13 @@ use crate::api::Api;
 use crate::discord::Discord;
 use crate::lyrics::Lyrics;
 use crate::player::{self, PlayerState};
+use crate::plugins::{self, css_script, Plugins};
 use crate::{commands, debug, desktop, info, settings, warn};
 
 const PLAYER_JS: &str = include_str!("../js/player.js");
 const QUEUE_JS: &str = include_str!("../js/queue.js");
 const VOLUME_LOG_JS: &str = include_str!("../js/volume-log.js");
+const SKIP_AD_JS: &str = include_str!("../js/skip-ad.js");
 const POLL: Duration = Duration::from_millis(500);
 /// For a few seconds after a player action or a song change: the UI sees
 /// the new song (and that it started) sooner.
@@ -91,6 +93,9 @@ pub fn run() {
             commands::get_queue,
             commands::get_settings,
             commands::set_settings,
+            commands::list_plugins,
+            commands::set_plugin,
+            commands::open_plugins,
             commands::sign_in,
             commands::sign_out,
             commands::open_external,
@@ -146,6 +151,11 @@ fn test_page() -> Option<PathBuf> {
         .flatten()
 }
 
+/// `--safe-mode`: no plugins for this run, in case one hides the Plugins page.
+fn safe_mode() -> bool {
+    std::env::args().skip(1).any(|arg| arg == "--safe-mode")
+}
+
 /// The custom UI's own pages: tauri://localhost on Linux, http(s)://tauri.localhost on Windows.
 fn is_app_url(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
@@ -177,6 +187,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let config_dir = app.path().app_config_dir()?;
 
     let (width, height) = crate::window_size::load(&config_dir);
+    let plugins = Plugins::new(&config_dir, safe_mode());
     let store = settings::Store::load(config_dir);
     // Debug builds: the log file, if the Debug page's switch is on. Lines
     // from before this point are written first. Release builds never write
@@ -192,7 +203,12 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     // it. Settings::cleaned only lets known values through, so they need no
     // escaping.
     let look_script = format!("window.__THEME__ = \"{}\"; window.__SIDEBAR__ = \"{}\";", saved.theme, saved.sidebar);
+    // The plugins' CSS goes the same way, so it's there from the first frame.
+    let found = plugins.list(&store).plugins;
+    let plugin_script = css_script(&found);
+    let page_scripts = plugins.start_page_scripts(&found);
     app.manage(store);
+    app.manage(plugins);
     // Before the main window: its page asks for this first.
     app.manage(Ready::new());
 
@@ -210,6 +226,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
         // until the page is drawn, then the page itself.
         .background_color(Color(red, green, blue, 255))
         .initialization_script(look_script)
+        .initialization_script(plugin_script)
         .on_page_load(|_, payload| match payload.event() {
             PageLoadEvent::Started => debug!("UI page loading {}", payload.url()),
             PageLoadEvent::Finished => info!("UI page loaded"),
@@ -260,6 +277,12 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     if crate::log::DEBUG_BUILD {
         // Notes who changes the volume, for the log.
         engine = engine.initialization_script(VOLUME_LOG_JS);
+    }
+    engine = engine.initialization_script(SKIP_AD_JS);
+    // Plugins' page scripts, before YouTube Music's own. They can only be
+    // added while creating the window, so changes need a restart.
+    for script in page_scripts {
+        engine = engine.initialization_script(script);
     }
     let engine = engine.build()?;
     info!("Engine window created (hidden), loading {start}");
@@ -462,6 +485,27 @@ struct Dismissed {
     at: Instant,
 }
 
+/// The ad that's playing.
+#[derive(Default)]
+struct AdSeen {
+    started: Option<Instant>,
+    /// YouTube's skip button was there in the last snapshot.
+    skip: bool,
+    /// Skip ad was pressed, and what came of it isn't logged yet.
+    pressed: Option<Instant>,
+}
+
+/// js/skip-ad.js's answer to "where is the skip button?".
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SkipTarget {
+    x: f64,
+    y: f64,
+    button: String,
+    /// Why it can't be pressed; empty when it can.
+    problem: String,
+}
+
 /// Fans each engine snapshot out to the UI, MPRIS, lyrics and Discord.
 pub struct Hub {
     pub engine: WebviewWindow,
@@ -493,6 +537,8 @@ pub struct Hub {
     /// An ad is playing (the last snapshot said so): seeking and skipping
     /// are refused, as the player bar shows.
     pub ad: AtomicBool,
+    /// The ad that's playing, for the log (Hub::trace_ad).
+    ad_seen: Mutex<AdSeen>,
     /// A song skipped to while playing that should start (Hub::keep_playing).
     resume: Mutex<Resume>,
     /// The last thing asked to play, until it starts (Hub::check_play).
@@ -535,6 +581,7 @@ impl Hub {
             volume: Mutex::new(Volume::new(volume)),
             audio_fixes: Mutex::new(HashMap::new()),
             ad: AtomicBool::new(false),
+            ad_seen: Mutex::new(AdSeen::default()),
             resume: Mutex::new(Resume::default()),
             asked: Mutex::new(Asked::default()),
             fast_until: Mutex::new(Instant::now()),
@@ -772,6 +819,10 @@ impl Hub {
                 crate::diag::audio_streams("volume changed from outside");
             }
         }
+        for (id, kind, text) in std::mem::take(&mut state.plugin_log) {
+            plugins::log_note(&id, &kind, &text);
+        }
+        self.trace_ad(&mut state);
         if on_player {
             // The page answered: it's usable even if its load event is late.
             self.set_status("ready", "page answered the poll");
@@ -811,6 +862,71 @@ impl Hub {
         self.smtc.update(state.clone());
         self.lyrics.update(state.clone());
         self.discord.update(state);
+    }
+
+    /// Presses YouTube's own Skip button with a real click (click.rs), if it's
+    /// showing one: the page is asked where it is at that moment.
+    pub fn skip_ad(self: &Arc<Self>) {
+        if !self.engine.url().map(|u| player::is_player_page(&u)).unwrap_or(false) {
+            return;
+        }
+        crate::note!("Ad: Skip ad pressed");
+        self.hurry();
+        let hub = Arc::clone(self);
+        let sent = self.engine.eval_with_callback("globalThis.__ytmdSkipAd?.target()", move |json| {
+            let target = serde_json::from_str(&json)
+                .unwrap_or_else(|_| SkipTarget { problem: "the page didn't answer".into(), ..SkipTarget::default() });
+            if !target.problem.is_empty() {
+                warn!("Ad: not clicking: {}", target.problem);
+                return;
+            }
+            crate::note!("Ad: clicking {} at {:.0},{:.0}", target.button, target.x, target.y);
+            hub.ad_seen.lock().unwrap().pressed = Some(Instant::now());
+            crate::click::send(&hub.engine, target.x, target.y);
+        });
+        if let Err(e) = sent {
+            warn!("Ad: couldn't ask the page for its skip button: {e}");
+        }
+    }
+
+    /// Follows ads, and logs them: when one starts and ends, YouTube's skip button coming and
+    /// going, and whether pressing it worked.
+    fn trace_ad(&self, state: &mut PlayerState) {
+        let mut seen = self.ad_seen.lock().unwrap();
+        if state.ad && seen.started.is_none() {
+            crate::note!("Ad: started, {} long", clock(state.duration));
+            seen.started = Some(Instant::now());
+            #[cfg(target_os = "linux")]
+            crate::click::size_page(&self.engine, true);
+        }
+        for note in std::mem::take(&mut state.ad_log) {
+            crate::note!("Ad: {note}");
+        }
+        if state.ad && state.ad_skip != seen.skip {
+            let what = if state.ad_skip { "offers its skip button" } else { "took its skip button away" };
+            crate::note!("Ad: YouTube {what} at {}", clock(state.position));
+        }
+        seen.skip = state.ad && state.ad_skip;
+        if let Some(pressed) = seen.pressed {
+            let after = pressed.elapsed().as_millis();
+            if !state.ad {
+                crate::note!("Ad: went away {after} ms after the click");
+                seen.pressed = None;
+            } else if !state.ad_skip {
+                crate::note!("Ad: the skip button went away {after} ms after the click, but an ad is still showing (maybe the next one)");
+                seen.pressed = None;
+            } else if after > 2000 {
+                warn!("Ad: still playing 2 s after the click, so the click didn't work");
+                seen.pressed = None;
+            }
+        }
+        if !state.ad {
+            if let Some(started) = seen.started.take() {
+                crate::note!("Ad: over after {:.1} s", started.elapsed().as_secs_f64());
+                #[cfg(target_os = "linux")]
+                crate::click::size_page(&self.engine, false);
+            }
+        }
     }
 
     /// Logs the track and play state when they change (every build: the

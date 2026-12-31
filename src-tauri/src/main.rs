@@ -6,6 +6,7 @@ mod api;
 mod app;
 #[cfg(target_os = "linux")]
 mod channel;
+mod click;
 mod commands;
 mod desktop;
 mod diag;
@@ -17,6 +18,7 @@ mod mpris;
 mod music;
 mod perf;
 mod player;
+mod plugins;
 mod settings;
 #[cfg(windows)]
 mod smtc;

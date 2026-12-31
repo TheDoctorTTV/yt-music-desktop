@@ -1,0 +1,5 @@
+- [Home](Home)
+- [Plugins](Plugins)
+  - [Install a plugin](Plugins#install-a-plugin)
+  - [Write a plugin](Plugins#write-a-plugin)
+  - [If a plugin breaks the app](Plugins#if-a-plugin-breaks-the-app)

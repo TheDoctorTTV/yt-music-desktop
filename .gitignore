@@ -4,6 +4,9 @@
 /src-tauri/gen/schemas/
 /.xwin-cache/
 
+# Plugins for trying the plugin support while developing
+/test-plugins/
+
 # Local tools and old Qt build folders
 .tools/
 node_modules/

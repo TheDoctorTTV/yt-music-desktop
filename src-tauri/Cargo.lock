@@ -4900,6 +4900,7 @@ dependencies = [
 name = "youtube-music-desktop"
 version = "2.0.0-beta7"
 dependencies = [
+ "gtk",
  "hex",
  "image",
  "regex",
@@ -4917,6 +4918,8 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core",
  "zbus",
 ]
 

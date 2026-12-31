@@ -7,6 +7,13 @@ new empty `[Unreleased]` above it.
 
 ## [2.0.0-beta7] - Unreleased
 
+### Added
+- Plugins, on their own page in the sidebar: CSS that changes how the app
+  looks, and page scripts that run on YouTube Music's page (the app asks
+  first). The Plugin wiki button there explains how to install and write them. If one breaks the
+  app, start it with `--safe-mode`.
+- A Skip ad button in the player bar, while YouTube offers to skip the ad.
+
 ### Changed
 - The volume slider gives quiet volumes more room, so a low volume is easier
   to set exactly.

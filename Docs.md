@@ -205,10 +205,31 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
     found nothing to play and stalled the start of the song for seconds;
   - the lowest quality ("tiny", `setPlaybackQualityRange`) for a video
     that plays anyway (one with no song version).
-- **Ads** are played, not blocked or skipped. YouTube's player marks itself
+- **Ads** are played, not blocked. YouTube's player marks itself
   `ad-showing` during one: the player bar shows "Ad", seeking and skipping
   are disabled (and refused by `player_command`), the quality is left alone
   and synced lyrics hold still. The desktop media controls aren't blocked.
+- **Skip ad** is in the player bar only while YouTube shows its own Skip
+  button, and presses that one:
+
+  ```
+  js/skip-ad.js look()     every snapshot: is YouTube's button usable? ─► adSkip ─► Skip ad
+  Skip ad ─► Hub::skip_ad ─► js/skip-ad.js target(): where is it now?
+                                 └─► src/click.rs: a mouse click there
+  ```
+
+  - It's a click from the web view, not `element.click()`: YouTube's button is
+    reported to ignore clicks made by scripts (`isTrusted` is false).
+  - Linux: GTK drops mouse events for a window that isn't on screen, so
+    `click.rs` emits the web view's own signals (`button-press-event`…).
+    The hidden page is also 0x0, so nothing in it can be pointed at:
+    `size_page` makes it 1200x800 while an ad plays, still hidden.
+    Windows: `Input.dispatchMouseEvent` of WebView2's DevTools protocol.
+  - `target()` only answers when the button is the topmost thing at that
+    spot. Otherwise nothing is clicked, as it could open the ad.
+  - The log's `Ad:` lines (every build) say when an ad starts and ends, what
+    in the page is called "skip", what was clicked, what the page received
+    and whether the ad went away.
 - **Right-click menu.** The browser's own menu (Back, Reload, Open image in
   new window, Copy image address, Inspect…) never opens, and browser
   shortcuts (reload, print, save, find, zoom, view source) do nothing. The
@@ -263,7 +284,8 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   It's for comfort and looks: measured on the Debug page, it doesn't lower
   video memory.
 - Settings (theme, sidebar side, Discord, volume, update channel and a
-  skipped update, Reduce motion and Reduce transparency) are saved in
+  skipped update, Reduce motion, Reduce transparency and which plugins are
+  on) are saved in
   `settings.json` in the app's config folder.
 - **Volume is kept** (`Hub::keep_volume`): only the user changes it, with the
   slider, the speaker button or another program's media controls (MPRIS).
@@ -289,7 +311,7 @@ Three windows (WebKitGTK on Linux, WebView2 on Windows):
   MPRIS keep the real volume.
 - The Settings page uses the SmartHome app's layout: a centred title and
   collapsible cards (Theme; General with the sidebar side, Discord Rich
-  Presence and Pre-release updates). A switch's explanation is a tooltip
+  Presence and Pre-release updates; Accessibility). A switch's explanation is a tooltip
   (`data-tip` on its label, drawn by `style.css`). Cards slide open and shut
   and remember which are open; the Sidebar dropdown is the same themed dropdown. Reduced motion turns the
   animations off.
@@ -429,8 +451,9 @@ save to a file (the Debug page).
 It has only the essential lines (`note!` and `warn!` in `log.rs`): the app
 and system (version, OS, web view, GPU, display), the engine's state and page
 loads, signed in or out (never who), each play request (and a warning if
-nothing starts), each song and play/pause, lyrics
-sources, update checks, settings changes, and every problem, including the
+nothing starts), each song and play/pause, ads and Skip ad, lyrics
+sources, update checks, settings changes, plugins (how many, which are
+on, why one can't be used, what their page scripts log), and every problem, including the
 UI's own warnings. Debug builds add everything else (`info!`, `debug!`).
 
 **Redaction** (`log::redact`, on every line before it's printed or saved):
@@ -515,7 +538,7 @@ Shortcuts: Space plays/pauses, `/` or Ctrl+F searches, Ctrl+Q quits.
 ### Tests
 
 ```sh
-cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume
+cd src-tauri && cargo test                      # Discord IPC, lyric parsing and choosing, music.rs parsing, api.rs config and signing, update versions and channels, window size, volume, plugins
 node tests/player.test.cjs                      # js/player.js
 dbus-run-session -- python3 tests/integration.py src-tauri/target/debug/youtube-music-desktop
 ```
@@ -668,6 +691,66 @@ selectable text.
 Lookups send the song's title, artist and length to LRCLIB and LastWave; no
 account cookies go to them. Code: `src/lyrics.rs`; the tab is in `ui/app.js`.
 
+### Plugins
+
+A plugin is a folder with a `plugin.json` and a `style.css`, a `page.js` or
+both. Installing and writing them is explained in the wiki's Plugins page
+([wiki/Plugins.md](wiki/Plugins.md)), which the **Plugin wiki** button on the
+app's Plugins page opens on GitHub.
+
+```
+plugins/<id>/ ─► plugins.rs ─┬─ style.css ─► main window, after ui/style.css
+                             └─ page.js ───► engine, before YouTube Music's scripts
+```
+
+- **The Plugins page** (sidebar, above Settings) lists them with their
+  switches. The warning at its top is always there, because the app can limit
+  plugins but not check them. Switching on a page script asks as well.
+- **Settings:** `plugins` in settings.json lists the ones that are on, and
+  `pageScripts` those whose page script was allowed. Only `set_plugin` adds to
+  them. A plugin that gains a `page.js` later is off until that's allowed, and
+  one whose folder is deleted is taken off both lists.
+- **CSS** is passed to the page before it's parsed, as the theme is, so it's
+  there from the first frame. Later changes go through `renderPlugins` in
+  `app.js`; both use `setPluginCss` in `index.html`. The folder is read again
+  whenever the Plugins page opens or gets the focus.
+- **CSS can't run code**, but it could load a picture from any website and so
+  report what's on screen. The `Content-Security-Policy` in `index.html`
+  prevents that: style sheets, fonts and pictures only come from the app
+  itself, `data:` addresses, and for pictures the hosts the app already uses.
+  A new picture host has to be added there as well as in
+  `player::allowed_image_url`.
+- **Page scripts** are initialization scripts of the engine window, one per
+  plugin, so a syntax error in one doesn't stop the others. They can only be
+  added when the window is created, so a change needs a restart (the page
+  says so).
+- **Where they run:** each one first checks that it's in the top frame of
+  `https://music.youtube.com`. The engine also opens Google's sign-out page,
+  where none may run. The sign-in window never gets them.
+- **What they can do:** anything the signed-in user can on YouTube Music, so
+  there's a warning first. They can't call the app, like the rest of that page
+  (`capabilities/default.json`).
+- **Their log:** `js/plugins.js` runs them and collects what they `log`, their
+  errors, and whether they started. `js/player.js` passes that on with each
+  snapshot, at most 50 lines a time.
+- `--safe-mode` starts the app without any plugin.
+- There's no API over the network, so other programs and websites can't
+  control the app through plugins.
+
+**Trying them out:** `test-plugins/` in the repository is ignored by git, for
+local test plugins. Link them into the plugins folder, so edits show up there:
+
+```sh
+ln -s "$PWD"/test-plugins/* ~/.config/net.thedoctorttv.ytmusicdesktop/plugins/
+```
+
+### The wiki
+
+The pages are kept in `wiki/` and copied to the GitHub wiki, which is a
+separate git repository (`yt-music-desktop.wiki.git`). `Home.md` is its front
+page, `_Sidebar.md` the menu, and every other file a page named after it.
+Links between pages leave out `.md`.
+
 ### Discord Rich Presence
 
 Off by default. Turn it on in Settings → General → Discord Rich Presence. Needs the
@@ -685,7 +768,7 @@ Linux: `~/.local/share/net.thedoctorttv.ytmusicdesktop/`. Windows:
 `%LOCALAPPDATA%\net.thedoctorttv.ytmusicdesktop\`. The window size and
 position are saved there too (the engine and sign-in windows are left out
 of that). Settings are in `~/.config/net.thedoctorttv.ytmusicdesktop/settings.json`
-(Windows: `%APPDATA%\net.thedoctorttv.ytmusicdesktop\`). The installed app and the dev build share
+(Windows: `%APPDATA%\net.thedoctorttv.ytmusicdesktop\`), with the `plugins` folder beside it. The installed app and the dev build share
 it. The 1.x (Qt/Chromium) profile isn't carried over: sign in again.
 
 ## Releases

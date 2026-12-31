@@ -54,10 +54,20 @@ pub struct PlayerState {
     pub quality: String,
     /// An ad is playing: the player bar says so, seeking and skipping are off.
     pub ad: bool,
+    /// YouTube shows its own Skip button for this ad: the player bar does too.
+    pub ad_skip: bool,
+    /// What js/skip-ad.js noticed since the last snapshot. Logged by app.rs,
+    /// not passed on.
+    #[serde(skip_serializing)]
+    pub ad_log: Vec<String>,
     /// Debug builds: who changed the volume since the last snapshot
     /// (js/volume-log.js). Logged by app.rs, not passed on.
     #[serde(skip_serializing)]
     pub volume_log: Vec<String>,
+    /// What plugins' page scripts did since the last snapshot, as (plugin,
+    /// kind, text) (js/plugins.js). Logged by app.rs, not passed on.
+    #[serde(skip_serializing)]
+    pub plugin_log: Vec<(String, String, String)>,
 }
 
 /// A name in the player bar that opens a page (artist or album).
@@ -111,7 +121,10 @@ impl Default for PlayerState {
             has_song_version: false,
             quality: String::new(),
             ad: false,
+            ad_skip: false,
+            ad_log: Vec::new(),
             volume_log: Vec::new(),
+            plugin_log: Vec::new(),
         }
     }
 }

@@ -56,6 +56,8 @@
   });
   const queueKey = queueItems.map((e) => e.data?.videoId || '?').join(',') +
     '|' + queueItems.findIndex((e) => e.hasAttribute('selected'));
+  // YouTube's own Skip button (js/skip-ad.js).
+  const skipAd = globalThis.__ytmdSkipAd?.look();
   return {
     id, title: meta?.title || data.title || '',
     artist: meta?.artist || data.author || '', album: meta?.album || '', links,
@@ -94,7 +96,12 @@
     quality: player?.getPlaybackQuality?.() || '',
     // An ad is playing: YouTube's player marks itself while it does.
     ad: !!player?.classList?.contains('ad-showing'),
+    // YouTube offers to skip it, and what that looked like, for the log.
+    adSkip: skipAd?.skip === true,
+    adLog: skipAd?.notes || [],
     // Debug builds: who changed the volume since the last poll (js/volume-log.js).
-    volumeLog: globalThis.__ytmdVolumeLog?.() || []
+    volumeLog: globalThis.__ytmdVolumeLog?.() || [],
+    // What plugins' page scripts did since the last poll (js/plugins.js).
+    pluginLog: globalThis.__ytmdPlugins?.take() || []
   };
 })()

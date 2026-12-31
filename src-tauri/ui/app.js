@@ -26,6 +26,7 @@ const ICONS = {
   home: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>',
   compass: '<path d="M8 16l2 -6l6 -2l-2 6l-6 2"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',
   search: '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/>',
+  puzzle: '<path d="M4 7h3a1 1 0 0 0 1 -1v-1a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0 -1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-1a2 2 0 0 0 -4 0v1a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h1a2 2 0 0 0 0 -4h-1a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1"/>',
   settings: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>',
   info: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/>',
   bug: '<path d="M9 9v-1a3 3 0 0 1 6 0v1"/><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3"/><path d="M3 13l4 0"/><path d="M17 13l4 0"/><path d="M12 20l0 -6"/><path d="M4 19l3.35 -2"/><path d="M20 19l-3.35 -2"/><path d="M4 7l3.75 2.4"/><path d="M20 7l-3.75 2.4"/>',
@@ -54,6 +55,7 @@ const ICONS = {
   "playlist-add": '<path d="M19 8h-14"/><path d="M5 12h9"/><path d="M11 16h-6"/><path d="M15 16h6"/><path d="M18 13v6"/>',
   link: '<path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/>',
   pin: '<path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/>',
+  book: '<path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/>',
   bookmark: '<path d="M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4z"/>',
   ban: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M5.7 5.7l12.6 12.6"/>',
   "user-plus": '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M16 19h6"/><path d="M19 16v6"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4"/>',
@@ -146,6 +148,7 @@ function showPage(name) {
   item.classList.remove("pop"); item.offsetWidth; item.classList.add("pop");
   placeIndicator();
   if (FEEDS[name]) loadFeed(name);
+  if (name === "plugins") refreshPlugins();
 }
 
 function showSection(id) {
@@ -207,6 +210,65 @@ function wireSettings() {
   $("#set-reduce-motion").addEventListener("change", (e) => saveSettings({ reduceMotion: e.target.checked }));
   $("#set-reduce-transparency").addEventListener("change", (e) => saveSettings({ reduceTransparency: e.target.checked }));
   systemReduceMotion.addEventListener("change", applySettings);
+}
+
+/* ================================================================ plugins
+   The Plugins page. The folder is read again whenever the page opens or you
+   come back to the window on it, so a new plugin or an edited style.css
+   shows up without a restart. A page script (page.js) runs in the
+   engine: switching it on asks first, and takes a restart. */
+let pluginsShown = "";
+let pluginAsking = ""; // the plugin whose page script warning is open
+
+function renderPlugins(list) {
+  // Only when something changed: redrawing under the pointer would lose a click.
+  const now = JSON.stringify([list, pluginAsking]);
+  if (now === pluginsShown) return;
+  pluginsShown = now;
+  setPluginCss(list.plugins.filter((p) => p.css !== null).map((p) => [p.id, p.css]));
+  $("#plugins-safe").hidden = !list.safeMode;
+  $("#plugin-list").replaceChildren(...(list.plugins.length ? list.plugins.map((p) => h("div", { class: "plugin" },
+    h("label", { class: "check" },
+      // A broken one can still be switched off.
+      h("input", { type: "checkbox", checked: p.enabled, disabled: !!p.error && !p.enabled, onchange: (e) => pluginSwitched(p, e.target.checked, list) }),
+      h("span"), p.name),
+    h("div", { class: "plugin-by" }, [p.version, p.author && `by ${p.author}`].filter(Boolean).join(" ")),
+    p.description && h("div", { class: "plugin-about" }, p.description),
+    p.error && h("div", { class: "plugin-error" }, `Can't be used: ${p.error}`),
+    pluginAsking === p.id && !p.enabled && h("div", { class: "plugin-ask" },
+      h("p", {}, "This plugin runs a script on YouTube Music's page. It can act as your YouTube account. Only turn it on if you trust the author."),
+      h("div", { class: "row-buttons" },
+        h("button", { class: "btn primary small", onclick: () => switchPlugin(p.id, true, true) }, "Turn on"),
+        h("button", { class: "btn outline small", onclick: () => { pluginAsking = ""; renderPlugins(list); } }, "Cancel"))),
+    p.restart && !list.safeMode && h("div", { class: "plugin-restart" }, "Restart the app to apply its page script."),
+  )) : [h("p", { class: "muted" }, "No plugins yet. Put each one in its own folder inside the plugins folder.")]));
+}
+
+async function refreshPlugins() {
+  const list = await call("list_plugins");
+  if (list) renderPlugins(list);
+}
+
+/** A plugin's switch was clicked: one with a page script asks first. */
+function pluginSwitched(p, on, list) {
+  if (!on || !p.page) return switchPlugin(p.id, on);
+  pluginAsking = p.id;
+  pluginsShown = ""; // draws the switch as off until the answer
+  renderPlugins(list);
+}
+
+async function switchPlugin(id, on, allowScript = false) {
+  pluginAsking = "";
+  const list = await call("set_plugin", { id, on, allowScript });
+  if (list) return renderPlugins(list);
+  pluginsShown = ""; // failed: draw the switch as it really is
+  refreshPlugins();
+}
+
+function wirePlugins() {
+  $("#open-plugins").addEventListener("click", () => call("open_plugins"));
+  window.addEventListener("focus", () => { if (currentPage === "plugins") refreshPlugins(); });
+  refreshPlugins();
 }
 
 /* ================================================================ settings cards
@@ -1330,7 +1392,8 @@ function renderPlayer(s) {
   if (!holding) resolveArtwork(s);
 
   // Like/dislike: only for a song, signed in (YouTube Music asks to sign in otherwise).
-  $("#np-like").hidden = !(has && engine.signedIn === true);
+  // They make room for Skip ad.
+  $("#np-like").hidden = !(has && engine.signedIn === true) || !!s.adSkip;
   // Liking or disliking this song (not a new song that's already liked) pops.
   if (!songChanged && renderPlayer.like !== undefined && renderPlayer.like !== s.like) {
     if (s.like === "LIKE") pop($("#btn-like"), -14);
@@ -1373,9 +1436,11 @@ function renderPlayer(s) {
   showLoading(s, songChanged);
   ["#btn-play", "#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = !s.available; });
   // Ads are played, not skipped (as in YouTube Music without Premium): the
-  // bar says "Ad", and seeking and skipping are off until it's over.
+  // bar says "Ad", and seeking and skipping are off until it's over. Skip ad
+  // is there only while YouTube shows its own Skip button.
   const ad = !!s.ad && s.available;
   $("#np-ad").hidden = !ad;
+  $("#np-skip").hidden = !(ad && s.adSkip);
   $("#player").classList.toggle("ad", ad);
   if (ad) ["#btn-prev", "#btn-next", "#seek"].forEach((sel) => { $(sel).disabled = true; });
 
@@ -1397,6 +1462,7 @@ function renderPlayer(s) {
 
 function wirePlayer() {
   $("#btn-play").addEventListener("click", togglePlay);
+  $("#np-skip").addEventListener("click", () => call("player_command", { action: "skip_ad" }));
   $("#btn-dismiss").addEventListener("click", (e) => {
     motion(e.currentTarget.querySelector("svg"), [{ transform: "none" }, { transform: "rotate(90deg) scale(.7)" }, { transform: "none" }],
       { duration: 360, easing: EASE });
@@ -2611,6 +2677,7 @@ async function start() {
   wireAccount();
   $$("[data-link]").forEach((b) => b.addEventListener("click", () => call("open_external", { url: b.dataset.link })));
   wireSettings();
+  wirePlugins();
   wirePlayer();
   wireMusic();
   wireSearch();

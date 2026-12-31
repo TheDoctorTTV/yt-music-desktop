@@ -11,6 +11,7 @@ use tauri::{AppHandle, State, Url};
 use crate::api::Api;
 use crate::app::{EngineStatus, Hub, Ready};
 use crate::music::{self, Browse, More, Page, Play, SearchResults, Suggestions};
+use crate::plugins::{PluginList, Plugins};
 use crate::settings::{Settings, Store};
 use crate::{account, desktop, log, player};
 
@@ -55,10 +56,15 @@ pub fn engine_status(hub: State<'_, Arc<Hub>>) -> EngineStatus {
     hub.status()
 }
 
-/// play, pause, toggle, next, previous, seek (seconds), volume (0..1).
+/// play, pause, toggle, next, previous, seek (seconds), volume (0..1), and
+/// skip_ad: presses YouTube's own Skip button, when it shows one.
 #[tauri::command]
 pub fn player_command(hub: State<'_, Arc<Hub>>, action: String, value: Option<f64>) -> Result<(), String> {
-    // Ads are played, not skipped: no seeking or skipping while one plays.
+    if action == "skip_ad" {
+        hub.skip_ad();
+        return Ok(());
+    }
+    // Otherwise ads are played: no seeking or skipping while one plays.
     if hub.ad.load(std::sync::atomic::Ordering::SeqCst) && matches!(action.as_str(), "seek" | "next" | "previous") {
         return Err("Not during an ad".into());
     }
@@ -272,8 +278,9 @@ pub fn get_settings(store: State<'_, Store>) -> Settings {
 #[tauri::command]
 pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<Hub>>, settings: Settings) -> Result<Settings, String> {
     // The volume is the player's (Hub::keep_volume saves it); the UI's copy
-    // may be old.
-    let settings = Settings { volume: store.get().volume, ..settings };
+    // may be old. Plugins have their own command (set_plugin).
+    let current = store.get();
+    let settings = Settings { volume: current.volume, plugins: current.plugins, page_scripts: current.page_scripts, ..settings };
     let before = store.get().save_log;
     let saved = store.set(settings)?;
     hub.set_discord(saved.discord);
@@ -282,6 +289,36 @@ pub fn set_settings(app: AppHandle, store: State<'_, Store>, hub: State<'_, Arc<
         crate::app::set_log_file(&app, saved.save_log);
     }
     Ok(saved)
+}
+
+/// The plugins folder as it is now, with the CSS of those in use. Async, so
+/// reading it doesn't hold up the window.
+#[tauri::command]
+pub async fn list_plugins(store: State<'_, Store>, plugins: State<'_, Plugins>) -> Result<PluginList, String> {
+    Ok(plugins.list(&store))
+}
+
+/// Switches a plugin on or off; answers with the new list. One with a page
+/// script also needs `allow_script`: the user said yes to the warning.
+#[tauri::command]
+pub async fn set_plugin(
+    store: State<'_, Store>,
+    plugins: State<'_, Plugins>,
+    id: String,
+    on: bool,
+    allow_script: bool,
+) -> Result<PluginList, String> {
+    plugins.switch(&store, &id, on, allow_script)?;
+    Ok(plugins.list(&store))
+}
+
+/// Opens the plugins folder in the file manager, creating it first.
+#[tauri::command]
+pub fn open_plugins(app: AppHandle, plugins: State<'_, Plugins>) -> Result<(), String> {
+    std::fs::create_dir_all(plugins.dir()).map_err(|e| e.to_string())?;
+    let url = Url::from_directory_path(plugins.dir()).map_err(|_| "Not a folder".to_string())?;
+    desktop::open_url(&app, url.as_str());
+    Ok(())
 }
 
 /// Opens Google's sign-in window. Async on purpose: a synchronous command

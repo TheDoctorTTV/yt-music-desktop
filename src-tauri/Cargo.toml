@@ -37,6 +37,10 @@ unicode-normalization = "0.1"
 # main window.
 [target.'cfg(windows)'.dependencies]
 souvlaki = "0.9"
+# Clicking YouTube's skip button in the hidden page (click.rs). Same versions
+# as Tauri's own.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 # MPRIS media controls and their artwork cache (mpris.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -49,6 +53,9 @@ sha2 = "0.10"
 # The engine's web view settings (no GPU drawing for the hidden page, app.rs).
 # Same major version and feature as Tauri's own, so no second copy is built.
 webkit2gtk = {version = "3", features = ["v2_40"]}
+# Clicking YouTube's skip button in the hidden page (click.rs). Same version
+# as Tauri's own.
+gtk = "0.19"
 
 [profile.release]
 codegen-units = 1

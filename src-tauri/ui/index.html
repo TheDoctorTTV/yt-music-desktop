@@ -5,6 +5,9 @@
   <!-- Icons: Tabler Icons (outline), MIT license, (c) 2020-2026 Paweł Kuna,
        https://github.com/tabler/tabler-icons. Drawn by app.js into [data-icon]. -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- What a plugin's CSS may load: nothing from the internet except the
+       picture hosts the app uses (player::allowed_image_url). -->
+  <meta http-equiv="Content-Security-Policy" content="style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://music.youtube.com/image/ https://www.gstatic.com/music/">
   <title>YouTube Music Desktop</title>
   <!-- The saved theme and sidebar side (set by app.rs), before anything is
        drawn. Settings only load later, in app.js. -->
@@ -13,6 +16,20 @@
     document.documentElement.dataset.side = window.__SIDEBAR__ || "left";
   </script>
   <link rel="stylesheet" href="style.css">
+  <!-- The CSS of plugins that are on (also from app.rs), after the app's own
+       so it wins. app.js updates it when a plugin is switched. -->
+  <script>
+    function setPluginCss(list) {
+      document.querySelectorAll("style[data-plugin]").forEach((el) => el.remove());
+      for (const [id, css] of list) {
+        const el = document.createElement("style");
+        el.dataset.plugin = id;
+        el.textContent = css;
+        document.head.append(el);
+      }
+    }
+    setPluginCss(window.__PLUGIN_CSS__ || []);
+  </script>
 </head>
 <body>
   <div class="app">
@@ -32,6 +49,7 @@
         <button class="nav-item" data-page="history"><span class="ni-icon" data-icon="history"></span>History</button>
         <button class="nav-item" data-page="library"><span class="ni-icon" data-icon="bookmark"></span>Library</button>
         <div class="nav-spacer"></div>
+        <button class="nav-item" data-page="plugins"><span class="ni-icon" data-icon="puzzle"></span>Plugins</button>
         <button class="nav-item" data-page="settings"><span class="ni-icon" data-icon="settings"></span>Settings</button>
         <button class="nav-item" data-page="about"><span class="ni-icon" data-icon="info"></span>About</button>
         <button class="nav-item" data-page="debug" hidden><span class="ni-icon" data-icon="bug"></span>Debug</button>
@@ -116,6 +134,24 @@
           <button class="btn outline small" id="view-back"><span data-icon="arrow-left"></span>Back</button>
         </div>
         <div id="view-body"></div>
+      </section>
+
+      <!-- ------------------------------------------------ plugins -->
+      <section class="page" id="page-plugins">
+        <div class="section-head"><h2>Plugins</h2></div>
+        <div class="body">
+          <!-- Always shown. Switching on a page script also asks (renderPlugins). -->
+          <div class="plugin-warning" role="note">
+            <span data-icon="alert"></span>
+            <p><b>Plugins are made by other people and aren't checked by this app.</b> Some can act as your YouTube account and see what's in it. Only use plugins from people you trust.</p>
+          </div>
+          <div class="row-buttons">
+            <button class="btn outline small" id="open-plugins"><span data-icon="folder"></span>Open plugins folder</button>
+            <button class="btn outline small" data-link="https://github.com/TheDoctorTTV/yt-music-desktop/wiki/Plugins"><span data-icon="book"></span>Plugin wiki</button>
+          </div>
+          <p class="hint" id="plugins-safe" hidden>Safe mode: no plugins are used until you restart the app normally. You can still switch them off here.</p>
+          <div class="plugin-list" id="plugin-list"></div>
+        </div>
       </section>
 
       <!-- ------------------------------------------------ settings -->
@@ -259,6 +295,8 @@
         <div class="np-title"><span class="np-ad" id="np-ad" hidden>Ad</span><span id="np-title">Nothing playing</span></div>
         <div class="np-artist runs" id="np-artist"></div>
       </div>
+      <!-- Only while YouTube shows its own Skip button for the ad. -->
+      <button class="btn primary small np-skip" id="np-skip" hidden>Skip ad</button>
       <div class="np-like" id="np-like" hidden>
         <button class="ctl small" id="btn-like" title="Like" data-icon="thumb-up"></button>
         <button class="ctl small" id="btn-dislike" title="Dislike" data-icon="thumb-down"></button>

@@ -46,6 +46,10 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// Accessibility: no blur or see-through panels.
     pub reduce_transparency: bool,
+    /// Plugins that are switched on, by folder name (plugins.rs).
+    pub plugins: Vec<String>,
+    /// Plugins whose page script the user allowed, after the warning.
+    pub page_scripts: Vec<String>,
 }
 
 impl Default for Settings {
@@ -60,6 +64,8 @@ impl Default for Settings {
             save_log: false,
             reduce_motion: false,
             reduce_transparency: false,
+            plugins: Vec::new(),
+            page_scripts: Vec::new(),
         }
     }
 }
