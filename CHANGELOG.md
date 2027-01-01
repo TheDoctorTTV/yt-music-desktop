@@ -5,7 +5,7 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
-## [2.0.0-rc3] - [Unreleased]
+## [2.0.0-rc3] - [2027-1-1]
 ### Added
 - OLED theme: a true black background with red accents.
 
