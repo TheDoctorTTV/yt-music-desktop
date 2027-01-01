@@ -110,7 +110,7 @@ music.youtube.com:
 - Show your liked music from YouTube
 - Pause watch history, Pause search history, and clearing either one
 
-The titles, texts and questions are YouTube's own. The rest of YouTube
+The titles and questions are YouTube's own. The rest of YouTube
 Music's settings aren't in the app; change those on music.youtube.com. How it
 works: [How it works](How-it-works#youtube-musics-settings).
 

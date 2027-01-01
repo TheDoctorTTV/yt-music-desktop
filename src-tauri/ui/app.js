@@ -275,11 +275,9 @@ function renderYtSettings() {
       enhanceSelect(select);
       return field;
     }
-    return h("div", {},
-      h("label", { class: "check" },
-        h("input", { type: "checkbox", checked: now(s) === "on", disabled: !!ytSaving, onchange: (e) => changeYt(s, e.target.checked ? "on" : "off") }),
-        h("span"), s.title),
-      s.text && h("div", { class: "yt-about" }, s.text));
+    return h("label", { class: "check" },
+      h("input", { type: "checkbox", checked: now(s) === "on", disabled: !!ytSaving, onchange: (e) => changeYt(s, e.target.checked ? "on" : "off") }),
+      h("span"), s.title);
   };
   const buttons = (yt || []).filter((s) => s.kind === "button");
   if (openDropdown && $("#yt-settings").contains(openDropdown.sel)) openDropdown.close(false);
@@ -1102,7 +1100,7 @@ async function openView(target, push = true) {
     const page = await invoke("browse", { browseId: target.browseId, params: target.params ?? null });
     if (token !== viewToken) return;
     body.replaceChildren(
-      page.header ? heroEl(page.header) : null,
+      ...(page.header ? [heroEl(page.header)] : []),
       ...page.shelves.map(shelfEl));
     if (!page.header && !page.shelves.length) body.append(stateEl("error", "Nothing here."));
     markPlaying(body);
@@ -1228,7 +1226,8 @@ function drawSuggest(typed, answer) {
         h("div", { class: "song-title" }, it.title),
         h("div", { class: "song-sub" }, it.subtitle.map((r) => r.text).join("")))),
     () => { closeSuggest(); $("#search-input").blur(); activate(it); }));
-  box.replaceChildren(...queries, queries.length && items.length ? h("div", { class: "sg-sep" }) : null, ...items);
+  const line = queries.length && items.length ? [h("div", { class: "sg-sep" })] : [];
+  box.replaceChildren(...queries, ...line, ...items);
   const open = search.options.length > 0;
   // Opening: the panel drops in under the box.
   if (open && box.hidden) {
@@ -2469,7 +2468,7 @@ function renderQueue() {
       class: `chip${c.selected ? " selected" : ""}`,
       onclick: () => call("player_command", { action: "queue_chip", value: i }),
     }, c.text)))
-    : null;
+    : "";
   const keep = body.scrollTop;
   body.replaceChildren(head, chips, h("div", { class: "q-list" }, queue.items.map(qRow)));
   body.scrollTop = keep;
@@ -2770,9 +2769,20 @@ function appendConsole(lines) {
   if ($("#console-follow").checked) box.scrollTop = box.scrollHeight;
 }
 
+/** Stands in for the first sample, which takes 5 s: drawn the same way with
+    its text hidden (.perf.loading), so the page doesn't move when the real
+    one comes. The numbers only give the boxes their usual size. */
+const PERF_LOADING = {
+  cpu: 10, ramMb: 1000, vramMb: 100, readKbs: 0, writeKbs: 0, threads: 100, uptime: 0, sysFreeMb: 20480, sysTotalMb: 32768,
+  gpu: { name: "GPU", busy: 10, usedMb: 1024, totalMb: 8192 },
+  procs: Array.from({ length: 4 }, () => ({ name: "WebKitWebProcess", pid: 1000, cpu: 1, ramMb: 100, vramMb: 100, readKbs: 0, writeKbs: 0, threads: 10 })),
+};
+
 /** The Debug page's Performance part: totals, and in debug builds also disk,
     threads, the GPU and each process. The log has those in every build. */
 function renderPerf(p) {
+  $("#perf").classList.toggle("loading", p === PERF_LOADING);
+  $("#perf").setAttribute("aria-busy", String(p === PERF_LOADING));
   const n = (v, digits = 0) => (v === null || v === undefined ? "—" : v.toFixed(digits));
   const tile = (label, value, sub) => h("div", { class: "perf-tile" },
     h("div", { class: "perf-label" }, label), h("div", { class: "perf-value" }, value), sub ? h("div", { class: "perf-sub" }, sub) : null);
@@ -2798,7 +2808,7 @@ function renderPerf(p) {
     h("thead", {}, h("tr", {}, ...["Process", "PID", "CPU", "Memory", "Video memory", "Disk KB/s", "Threads"].map((t) => h("th", {}, t)))),
     h("tbody", {}, rows));
   const gpu = g ? h("p", { class: "perf-gpu" }, `${g.name || "GPU"}: ${n(g.busy)}% busy, ${n((g.usedMb || 0) / 1024, 1)} of ${n((g.totalMb || 0) / 1024, 1)} GB used by all apps`) : null;
-  $("#perf").replaceChildren(tiles, gpu, table);
+  $("#perf").replaceChildren(...[tiles, gpu, table].filter(Boolean));
 }
 
 /** The Debug page's log file switch: on, every line also goes to a file. */
@@ -2817,6 +2827,7 @@ async function showDebug() {
   $$("[data-dev]").forEach((el) => { el.hidden = !info.debug; });
   $$("[data-public]").forEach((el) => { el.hidden = !!info.debug; });
   $("#perf-part").hidden = info.os !== "linux"; // perf.rs has no numbers elsewhere
+  renderPerf(PERF_LOADING);
   $('.nav-item[data-page="debug"]').hidden = false;
   placeIndicator(false);
   if (info.debug) showLogFile();
@@ -2827,7 +2838,7 @@ async function showDebug() {
 function hideDebug() {
   $('.nav-item[data-page="debug"]').hidden = true;
   $("#console").replaceChildren();
-  $("#perf").replaceChildren(h("p", { class: "muted" }, "Waiting for the first sample…"));
+  $("#perf").replaceChildren();
   if (currentPage === "debug") showPage("about");
   placeIndicator(false);
 }

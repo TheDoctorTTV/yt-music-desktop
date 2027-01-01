@@ -193,11 +193,11 @@
           </details>
 
           <!-- YouTube Music's own settings (yt_settings.rs), only when signed in.
-               The titles and texts are YouTube's. -->
+               The titles are YouTube's. -->
           <details class="card" data-card="yt" id="yt-card" hidden>
             <summary><span>YouTube Music</span></summary>
             <div class="card-body">
-              <p class="hint yt-where">These are saved on your YouTube account, so they also change on your other devices.</p>
+              <p class="hint yt-where">Synced with YouTube on all your devices.</p>
               <div id="yt-settings"></div>
             </div>
           </details>
@@ -260,7 +260,6 @@
         </div>
         <div class="body wide">
           <div data-public>
-            <p class="hint debug-about">Something wrong? Leave this page on, make it happen again, then save the log and attach it to an issue on GitHub. The log has your system, your package versions and what the app did. It doesn't say who you are or which songs you play. Plugins write their own lines in it, so have a look at those before you share it.</p>
             <div class="row-buttons">
               <button class="btn outline small" data-link="https://github.com/TheDoctorTTV/yt-music-desktop/issues/new"><span data-icon="github"></span>Open an issue</button>
             </div>
@@ -275,7 +274,7 @@
           <!-- Every 5 s from perf.rs: the app and its web view processes. Linux only. -->
           <div class="debug-part" id="perf-part">
             <div class="sub">PERFORMANCE</div>
-            <div class="perf" id="perf"><p class="muted">Waiting for the first sample…</p></div>
+            <div class="perf" id="perf"></div>
           </div>
           <div class="debug-part" data-dev>
             <div class="sub">LOG FILE</div>

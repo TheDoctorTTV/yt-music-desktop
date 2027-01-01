@@ -5,6 +5,20 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
+## [2.0.0-rc2] - unreleased
+
+### Changed
+- Cleaned up settings page: the YouTube Music settings are only their names
+  now, without a description under each.
+- Debug page: removed the long text at the top.
+
+### Fixed
+- Debug page (Linux): the performance boxes appeared after a few seconds and
+  pushed the console down. They're there from the start now, with a loading
+  animation until the numbers come.
+- The word "null" could show in the search suggestions, above Up next and at
+  the top of some pages.
+
 ## [2.0.0-rc1] - 2026-12-31
 
 ### Added
