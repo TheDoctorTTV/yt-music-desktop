@@ -6,6 +6,9 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 new empty `[Unreleased]` above it.
 
 ## [2.0.0-rc3] - [Unreleased]
+### Added
+- OLED theme: a true black background with red accents.
+
 ### Fixed
 - Not allowing to use a brand account or switch brand accounts.
 

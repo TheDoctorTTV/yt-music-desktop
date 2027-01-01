@@ -162,7 +162,8 @@ data and plays music is in [How it works](How-it-works).
   parsed, and a script in `index.html`'s `<head>` sets them, so the first
   frame is already right. The window's
   background uses the theme's `--deep`, from `THEMES` in `settings.rs`: keep
-  the two in step.
+  the two in step. In the OLED theme `--bg` and `--deep` are both pure black,
+  so only borders and `--tile` set an element apart there.
 - **Icons** are [Tabler Icons](https://github.com/tabler/tabler-icons)
   (outline, MIT, credited at the top of `ui/index.html` and next to `ICONS`
   in `ui/app.js`). Each is pasted as its inner `<path>`s, without Tabler's own

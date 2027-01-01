@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Each theme and its `--deep` colour (0xRRGGBB, the same as in ui/style.css):
 /// the window's background until the page is drawn.
-pub const THEMES: [(&str, u32); 10] = [
+pub const THEMES: [(&str, u32); 11] = [
     ("amethyst", 0x2a1a33),
     ("cobalt", 0x182131),
     ("ruby", 0x331d23),
@@ -18,6 +18,7 @@ pub const THEMES: [(&str, u32); 10] = [
     ("rose", 0x311c29),
     ("ember", 0x2f211b),
     ("midnight", 0x0a1426),
+    ("oled", 0x000000),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -88,6 +88,7 @@ const drawIcons = (root = document) => $$("[data-icon]", root).forEach((el) => d
 const THEMES = [
   ["amethyst", "Amethyst"], ["cobalt", "Cobalt"], ["ruby", "Ruby"], ["graphite", "Graphite"], ["evergreen", "Evergreen"],
   ["lagoon", "Lagoon"], ["amber", "Amber"], ["rose", "Rose"], ["ember", "Ember"], ["midnight", "Midnight"],
+  ["oled", "OLED"],
 ];
 // debug is null until app_info answers; dlog sends lines until then.
 let info = { version: "", debug: null, os: "" };
