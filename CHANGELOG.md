@@ -5,6 +5,13 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
+## [2.0.0-rc3] - [Unreleased]
+### Fixed
+- Not allowing to use a brand account or switch brand accounts.
+
+### Changed
+- Username doesn't show byt default, clicking the profile picture will show username and account switch.
+
 ## [2.0.0-rc2] - 2027-1-1
 
 ### Changed

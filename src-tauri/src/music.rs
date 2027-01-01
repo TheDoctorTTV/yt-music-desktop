@@ -1449,8 +1449,80 @@ pub fn account(data: &Value) -> Result<player::Account, String> {
         name: header.get("accountName").map(text).unwrap_or_default(),
         handle: header.get("channelHandle").map(text).unwrap_or_default(),
         photo: header.get("accountPhoto").map(|p| thumbnail(p, 96)).unwrap_or_default(),
-        error: None,
+        ..Default::default()
     })
+}
+
+/// The accounts in YouTube Music's "Switch account" list
+/// (Api::account_switcher). The log says how many there were and why any was
+/// left out, never which.
+pub fn identities(data: &Value) -> Vec<player::Identity> {
+    let mut items = Vec::new();
+    find_all(data, "accountItem", &mut items);
+    let mut out: Vec<player::Identity> = Vec::new();
+    for item in &items {
+        match identity(item) {
+            Ok(found) if out.iter().any(|i| i.authuser == found.authuser && i.page_id == found.page_id) => {
+                crate::warn!("Account list: left one out, it has the same IDs as another");
+            }
+            Ok(found) => out.push(found),
+            Err(why) => crate::warn!("Account list: left one out, {why}"),
+        }
+    }
+    crate::note!("Account list: {} in YouTube's answer, {} usable", items.len(), out.len());
+    out
+}
+
+/// One entry of the list. A brand account's page ID is in the link the entry
+/// opens, in a token of its own, or in the sync ID ("<page>||<account>"; the
+/// main account's is "<account>||").
+fn identity(item: &Value) -> Result<player::Identity, &'static str> {
+    if item.get("isDisabled").and_then(Value::as_bool) == Some(true) {
+        return Err("YouTube marks it as disabled");
+    }
+    let name = item.get("accountName").map(text).filter(|name| !name.is_empty()).ok_or("it has no name")?;
+    let digits = |id: &str| (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then(|| id.to_string());
+    let link = find_key(item, "signinUrl")
+        .and_then(Value::as_str)
+        .and_then(|link| tauri::Url::parse(player::HOME).ok()?.join(link).ok());
+    let in_link = |key: &str| {
+        let link = link.as_ref()?;
+        let (_, value) = link.query_pairs().find(|(k, _)| k.eq_ignore_ascii_case(key))?;
+        digits(&value)
+    };
+    let token = find_key(item, "pageId").and_then(Value::as_str).and_then(digits);
+    let sync = || {
+        let (page, account) = str_at(find_key(item, "datasyncIdToken")?, "/datasyncIdToken")?.split_once("||")?;
+        if account.is_empty() { None } else { digits(page) }
+    };
+    let page_id = in_link("pageid").or(token).or_else(sync);
+    if page_id.is_none() && find_key(item, "pageIdToken").is_some() {
+        return Err("it's a brand account without a page ID");
+    }
+    if page_id.is_none() && link.is_none() {
+        return Err("it has no link and no page ID");
+    }
+    Ok(player::Identity {
+        authuser: in_link("authuser").unwrap_or_else(|| "0".into()),
+        page_id: page_id.unwrap_or_default(),
+        name,
+        handle: item.get("channelHandle").map(text).unwrap_or_default(),
+        photo: item.get("accountPhoto").map(|p| thumbnail(p, 96)).unwrap_or_default(),
+        selected: item.get("isSelected").and_then(Value::as_bool) == Some(true),
+    })
+}
+
+/// `list` without the account in use: the one requests act as, or else the
+/// one YouTube marks.
+pub fn other_identities(mut list: Vec<player::Identity>, authuser: &str, page_id: &str) -> Vec<player::Identity> {
+    let used = list
+        .iter()
+        .position(|i| i.authuser == authuser && i.page_id == page_id)
+        .or_else(|| list.iter().position(|i| i.selected));
+    if let Some(at) = used {
+        list.remove(at);
+    }
+    list
 }
 
 #[cfg(test)]
@@ -1850,5 +1922,55 @@ mod tests {
         assert_eq!(me.handle, "@handle");
         assert!(me.photo.starts_with("https://yt3.ggpht.com/abc"));
         assert!(account(&json!({})).is_err());
+    }
+
+    #[test]
+    fn account_switcher_list() {
+        let item = |name: &str, selected: bool, link: &str, brand: bool| {
+            let mut tokens = vec![json!({ "accountSigninToken": { "signinUrl": link } })];
+            if brand {
+                tokens.push(json!({ "pageIdToken": { "pageId": "123" } }));
+            }
+            json!({ "accountItem": {
+                "accountName": { "simpleText": name },
+                "channelHandle": { "simpleText": format!("@{name}") },
+                "isSelected": selected,
+                "serviceEndpoint": { "selectActiveIdentityEndpoint": { "supportedTokens": tokens } }
+            } })
+        };
+        let data = json!({ "data": { "contents": [
+            item("main", true, "/signin?action_handle_signin=true&authuser=0&next=%2F", false),
+            item("brand", false, "/signin?action_handle_signin=true&authuser=0&pageid=123&next=%2F", true),
+            item("unclear", false, "/signin?action_handle_signin=true&authuser=0", true)
+        ] } });
+        let all = identities(&data);
+        let ids: Vec<_> = all.iter().map(|i| (i.name.as_str(), i.authuser.as_str(), i.page_id.as_str())).collect();
+        assert_eq!(ids, [("main", "0", ""), ("brand", "0", "123")]);
+        assert_eq!(all[1].handle, "@brand");
+
+        let others = |authuser: &str, page_id: &str| -> Vec<String> {
+            other_identities(all.clone(), authuser, page_id).into_iter().map(|i| i.name).collect()
+        };
+        assert_eq!(others("0", ""), ["brand"]);
+        assert_eq!(others("0", "123"), ["main"]);
+        // Not in the list: the one YouTube marks is left out.
+        assert_eq!(others("0", "999"), ["brand"]);
+        assert!(identities(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_page_id_can_come_from_the_tokens() {
+        let entry = |tokens: Value| json!({
+            "accountName": { "simpleText": "x" },
+            "serviceEndpoint": { "selectActiveIdentityEndpoint": { "supportedTokens": tokens } }
+        });
+        let page = |tokens: Value| identity(&entry(tokens)).map(|i| i.page_id);
+        let link = json!({ "accountSigninToken": { "signinUrl": "/signin?authuser=0" } });
+        let sync = |id: &str| json!({ "datasyncIdToken": { "datasyncIdToken": id } });
+        assert_eq!(page(json!([link, { "pageIdToken": { "pageId": "123" } }])).unwrap(), "123");
+        assert_eq!(page(json!([link, sync("123||456")])).unwrap(), "123");
+        assert_eq!(page(json!([link, sync("456||")])).unwrap(), "");
+        assert!(page(json!([link, { "pageIdToken": {} }])).is_err());
+        assert!(page(json!([])).is_err());
     }
 }

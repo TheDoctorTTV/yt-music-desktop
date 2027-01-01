@@ -54,17 +54,25 @@
         <button class="nav-item" data-page="about"><span class="ni-icon" data-icon="info"></span>About</button>
         <button class="nav-item" data-page="debug" hidden><span class="ni-icon" data-icon="bug"></span>Debug</button>
       </div>
-      <!-- Account: a Sign in button, or once signed in your photo and name;
-           clicking that opens a small menu with Sign out. -->
+      <!-- Account: a Sign in button, or once signed in your photo; clicking
+           it opens a small menu with who you are, the other accounts to
+           switch to (if there are any) and Sign out. -->
       <div class="account" id="account">
         <button class="btn primary sign-in" id="sign-in" hidden>Sign in</button>
         <div class="me" id="me" hidden>
           <div class="me-menu" id="me-menu" hidden>
+            <div class="me-row">
+              <span class="me-photo" id="me-menu-photo"></span>
+              <span class="me-text"><span class="me-name" id="me-name"></span><span class="me-handle" id="me-handle"></span></span>
+            </div>
+            <div id="me-others" hidden>
+              <div class="me-label">Switch account</div>
+              <div class="me-list" id="me-list"></div>
+            </div>
             <button class="btn outline" id="sign-out">Sign out</button>
           </div>
-          <button class="me-btn" id="me-btn" aria-haspopup="true" aria-expanded="false">
+          <button class="me-btn" id="me-btn" title="Your account" aria-label="Your account" aria-haspopup="true" aria-expanded="false">
             <span class="me-photo" id="me-photo"></span>
-            <span class="me-text"><span class="me-name" id="me-name"></span><span class="me-handle" id="me-handle"></span></span>
           </button>
         </div>
       </div>

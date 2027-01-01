@@ -66,11 +66,45 @@ the engine in `js/`. The plan for the rest of 2.0 is in PLAN-2.0.md.
     page once its `ytcfg` is filled in (`signInKnown` in `js/player.js`;
     before that `LOGGED_IN` reads as false). A change between two known
     values drops the config and the account and reloads Home or Explore.
+  - Switching accounts doesn't change "signed in", so it has its own event
+    (`account-changed`); see [Brand accounts](#brand-accounts).
 - **Loading more** stops at the end of a list: YouTube sometimes ends one
   with a placeholder token (`CONTENT_RELOAD_CONTINUATION_TOKEN_DEFAULT`) that
   it then refuses, so all-caps placeholder tokens are ignored
   (`music::real_token`), and a refused continuation stops loading more on
   that page instead of retrying.
+
+## Brand accounts
+
+A brand account isn't a sign-in of its own: it's another identity of the same
+Google login, told apart by a page ID.
+
+```
+photo menu ─► Hub::switch_account ─► engine opens music.youtube.com/signin?…&pageid=<ID>
+                                        │ YouTube changes the cookies
+                                        ▼
+              account-changed ◄── config and account fetched again ◄── back on Home
+              (the UI reloads)     (is it the account asked for?)
+```
+
+- **The list** comes from `GET music.youtube.com/getAccountSwitcherEndpoint`
+  (`Api::account_switcher`), the address YouTube Music's own "Switch account"
+  asks. It's loaded after the name and photo. Each entry's login number
+  (`authuser`) is read from its link, and its page ID from the link or else
+  its tokens (`music::identities`). An entry without clear IDs is left out;
+  the log says how many there were and why any was left out. Debug builds save
+  the answer as `debug-replies/account-switcher.json`. If the list can't be loaded, the menu only
+  has Sign out, and the log has a warning.
+- **The link** is YouTube Music's own, with `skip_identity_prompt=true`:
+  without it YouTube stops at an account chooser, which nobody would see in
+  the hidden engine. If the engine isn't back on Home after 20 s, it's sent
+  there.
+- **Requests from Rust** name the brand account in the `X-Goog-PageId` header
+  and the context's `user.onBehalfOfUser`, both from `DELEGATED_SESSION_ID` in
+  the page's `ytcfg`, as the page itself does. Without them YouTube answers as
+  the main account, while the engine plays as the brand account.
+- The engine page reloads for a switch, so the music stops. The choice is in
+  YouTube's cookies, not in settings.json.
 
 ## Untrusted data
 

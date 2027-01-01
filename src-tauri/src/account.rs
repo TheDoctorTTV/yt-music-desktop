@@ -5,6 +5,9 @@
 //!   Sign-in window: accounts.google.com → www.youtube.com/signin (sets the
 //!   YouTube cookies) → music.youtube.com ✋ stopped here: the window closes
 //!   and the engine reloads, now signed in.
+//!
+//! Brand accounts are other identities of the same Google login. Switching
+//! opens YouTube Music's own switch link in the engine (Hub::switch_account).
 
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
@@ -18,6 +21,23 @@ const SIGN_IN_URL: &str = "https://accounts.google.com/ServiceLogin?service=yout
 
 /// Signs out of Google in the hidden engine, then comes back to YouTube Music.
 const SIGN_OUT_URL: &str = "https://accounts.google.com/Logout?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
+
+/// The link YouTube Music's own "Switch account" opens: it changes the
+/// cookies to that account and goes back to Home.
+pub fn switch_url(authuser: &str, page_id: &str) -> Url {
+    let mut url = Url::parse(player::HOME).expect("valid URL");
+    url.set_path("/signin");
+    url.query_pairs_mut()
+        .append_pair("action_handle_signin", "true")
+        .append_pair("authuser", authuser)
+        // Otherwise YouTube stops at its own account chooser, in the hidden engine.
+        .append_pair("skip_identity_prompt", "true")
+        .append_pair("next", "/");
+    if !page_id.is_empty() {
+        url.query_pairs_mut().append_pair("pageid", page_id);
+    }
+    url
+}
 
 pub fn open_sign_in(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("signin") {
@@ -70,4 +90,16 @@ pub fn sign_out(app: &AppHandle) -> tauri::Result<()> {
         engine.navigate(Url::parse(SIGN_OUT_URL).expect("valid URL"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switch_links_name_the_brand_account() {
+        let base = "https://music.youtube.com/signin?action_handle_signin=true&authuser=0&skip_identity_prompt=true&next=%2F";
+        assert_eq!(switch_url("0", "").as_str(), base);
+        assert_eq!(switch_url("0", "123").as_str(), format!("{base}&pageid=123"));
+    }
 }

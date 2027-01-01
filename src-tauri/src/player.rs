@@ -85,8 +85,26 @@ pub struct Account {
     pub name: String,
     pub handle: String,
     pub photo: String,
+    /// The other accounts to switch to. Empty without brand accounts.
+    pub others: Vec<Identity>,
     /// Why the lookup failed, if it did (shown in debug builds' log).
     pub error: Option<String>,
+}
+
+/// An account to switch to: the main one or a brand account.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Identity {
+    /// Which Google login it belongs to ("0" for the first).
+    pub authuser: String,
+    /// The brand account's ID; empty for the main account.
+    pub page_id: String,
+    pub name: String,
+    pub handle: String,
+    pub photo: String,
+    /// YouTube says it's the one in use.
+    #[serde(skip)]
+    pub selected: bool,
 }
 
 impl Default for PlayerState {

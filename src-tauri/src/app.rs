@@ -108,6 +108,7 @@ pub fn run() {
             commands::open_plugins,
             commands::sign_in,
             commands::sign_out,
+            commands::switch_account,
             commands::open_external,
             commands::update_channel,
             commands::set_update_channel,
@@ -297,6 +298,9 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
                     crate::note!("Engine page load started: {}", crate::log::address(payload.url()));
                     crate::diag::page_started();
                     hub.reset();
+                    if player::is_player_page(payload.url()) && payload.url().path() == "/" {
+                        hub.home_loads.fetch_add(1, Ordering::SeqCst);
+                    }
                 }
                 PageLoadEvent::Finished => {
                     crate::note!("Engine loaded {}", crate::log::address(payload.url()));
@@ -551,6 +555,13 @@ pub struct Hub {
     api: Arc<Api>,
     /// The signed-in account's name and photo (account/account_menu).
     account: Arc<Mutex<AccountLookup>>,
+    /// Bumped whenever the account changes, so an answer about the last one is dropped.
+    account_turn: Arc<AtomicU64>,
+    /// An account switch is running (Hub::switch_account).
+    switching: AtomicBool,
+    /// How often the engine started loading YouTube Music's Home: that's
+    /// where a switch ends.
+    home_loads: AtomicU64,
     status: Mutex<EngineStatus>,
     /// Debug builds: what was last logged about the engine (URL, track,
     /// play state), so only changes are logged.
@@ -607,6 +618,9 @@ impl Hub {
             discord_on: AtomicBool::new(discord_on),
             api,
             account: Arc::new(Mutex::new(AccountLookup::None)),
+            account_turn: Arc::new(AtomicU64::new(0)),
+            switching: AtomicBool::new(false),
+            home_loads: AtomicU64::new(0),
             status: Mutex::new(EngineStatus { status: "loading".into(), signed_in: None }),
             seen: Mutex::new(Seen::default()),
             queue: Arc::new(Mutex::new(QueueState::default())),
@@ -1005,12 +1019,69 @@ impl Hub {
         crate::note!("Signed in: {signed_in} (from {source})");
         if previous.is_some() {
             self.api.invalidate("sign-in changed");
-            *self.account.lock().unwrap() = AccountLookup::None;
+            self.forget_account();
         }
         let _ = self.main.app_handle().emit_to("main", "engine-status", status);
         if signed_in {
             self.account(true);
         }
+    }
+
+    fn forget_account(&self) {
+        let mut lookup = self.account.lock().unwrap();
+        self.account_turn.fetch_add(1, Ordering::SeqCst);
+        *lookup = AccountLookup::None;
+    }
+
+    /// Switches to another account of the same sign-in (a brand account, or
+    /// back to the main one). Only one from the list the UI was given.
+    pub async fn switch_account(&self, authuser: &str, page_id: &str) -> Result<(), String> {
+        let listed = match &*self.account.lock().unwrap() {
+            AccountLookup::Done(account) => {
+                account.others.iter().any(|i| i.authuser == authuser && i.page_id == page_id)
+            }
+            _ => false,
+        };
+        if !listed {
+            return Err("That account isn't available any more".into());
+        }
+        if self.switching.swap(true, Ordering::SeqCst) {
+            return Err("Already switching accounts".into());
+        }
+        let result = self.switch_to(authuser, page_id).await;
+        self.switching.store(false, Ordering::SeqCst);
+        result
+    }
+
+    /// The engine opens YouTube's switch link, which changes the cookies and
+    /// ends on Home. "Signed in" stays true all along, so set_signed_in
+    /// doesn't notice: everything about the last account is dropped here.
+    async fn switch_to(&self, authuser: &str, page_id: &str) -> Result<(), String> {
+        crate::note!("Switching accounts (to a brand account: {})", !page_id.is_empty());
+        let before = self.home_loads.load(Ordering::SeqCst);
+        let started = Instant::now();
+        self.engine.navigate(crate::account::switch_url(authuser, page_id)).map_err(|e| e.to_string())?;
+        while self.home_loads.load(Ordering::SeqCst) == before {
+            if started.elapsed() > SWITCH_TIMEOUT {
+                let at = self.engine.url().map(|url| crate::log::address(&url)).unwrap_or_default();
+                warn!("Switching accounts: the engine didn't get back to Home, it's at {at}");
+                let _ = self.engine.navigate(Url::parse(player::HOME).expect("valid URL"));
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // YouTube's page says which account the cookies are for now.
+        let now = self.api.refresh().await;
+        self.forget_account();
+        self.account(true);
+        let _ = self.main.app_handle().emit_to("main", "account-changed", ());
+        let (_, used) = now?;
+        if used != page_id {
+            warn!("Switching accounts: YouTube still uses another account");
+            return Err("YouTube Music didn't switch accounts".into());
+        }
+        crate::note!("Switched accounts in {} ms", started.elapsed().as_millis());
+        Ok(())
     }
 
     /// The account to show, starting the lookup the first time it's needed.
@@ -1027,34 +1098,55 @@ impl Hub {
         }
         *lookup = AccountLookup::Loading;
         let api = self.api.clone();
+        let app = self.main.app_handle().clone();
         let slot = self.account.clone();
+        let turn = self.account_turn.clone();
+        let asked = turn.load(Ordering::SeqCst);
         tauri::async_runtime::spawn(async move {
             let result = api
                 .call("account/account_menu", serde_json::json!({}))
                 .await
                 .and_then(|data| crate::music::account(&data));
-            let mut lookup = slot.lock().unwrap();
-            // Signed out (or in again) meanwhile: this answer is stale.
-            if !matches!(*lookup, AccountLookup::Loading) {
-                return;
-            }
-            *lookup = match result {
-                Ok(mut account) => {
-                    info!("Account loaded: {} {}", account.name, account.handle);
-                    // The release log says it worked, never who it is.
-                    if !crate::log::DEBUG_BUILD {
-                        crate::note!("Account loaded");
-                    }
-                    if player::allowed_image_url(&account.photo).is_none() {
-                        account.photo.clear();
-                    }
-                    AccountLookup::Done(account)
+            {
+                let mut lookup = slot.lock().unwrap();
+                // Signed out or switched meanwhile: this answer is stale.
+                if turn.load(Ordering::SeqCst) != asked {
+                    return;
                 }
+                *lookup = match result {
+                    Ok(mut account) => {
+                        info!("Account loaded: {} {}", account.name, account.handle);
+                        // The release log says it worked, never who it is.
+                        if !crate::log::DEBUG_BUILD {
+                            crate::note!("Account loaded");
+                        }
+                        if player::allowed_image_url(&account.photo).is_none() {
+                            account.photo.clear();
+                        }
+                        AccountLookup::Done(account)
+                    }
+                    Err(error) => {
+                        crate::warn!("Couldn't load the account name and photo: {error}");
+                        AccountLookup::Done(player::Account { error: Some(error), ..Default::default() })
+                    }
+                };
+            }
+            // Then the accounts to switch to, so the photo doesn't wait for them.
+            let others = match other_accounts(&app, &api).await {
+                Ok(others) => others,
                 Err(error) => {
-                    crate::warn!("Couldn't load the account name and photo: {error}");
-                    AccountLookup::Done(player::Account { error: Some(error), ..Default::default() })
+                    crate::warn!("Couldn't load the accounts to switch to: {error}");
+                    return;
                 }
             };
+            crate::note!("Accounts to switch to: {}", others.len());
+            let mut lookup = slot.lock().unwrap();
+            if turn.load(Ordering::SeqCst) != asked {
+                return;
+            }
+            if let AccountLookup::Done(account) = &mut *lookup {
+                account.others = others;
+            }
         });
         None
     }
@@ -1137,6 +1229,22 @@ struct QueueState {
     /// A read is running.
     busy: bool,
     queue: crate::music::Queue,
+}
+
+/// How long YouTube gets to switch accounts.
+const SWITCH_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The accounts of this sign-in besides the one in use.
+async fn other_accounts(app: &AppHandle, api: &Api) -> Result<Vec<player::Identity>, String> {
+    let data = api.account_switcher().await?;
+    // Debug builds only, like the other replies.
+    crate::diag::save_reply(app, "account-switcher", &data);
+    let list = crate::music::identities(&data);
+    if list.is_empty() {
+        return Err("no accounts in the reply".into());
+    }
+    let (authuser, page_id) = api.identity().await?;
+    Ok(crate::music::other_identities(list, &authuser, &page_id))
 }
 
 enum AccountLookup {

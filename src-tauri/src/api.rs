@@ -45,6 +45,8 @@ struct Config {
     client_name: String,
     client_version: String,
     session_index: String,
+    /// The brand account in use; empty for the main account.
+    page_id: String,
     signed_in: bool,
     fetched: Instant,
 }
@@ -90,6 +92,48 @@ impl Api {
             // A fetch is running; it reads the cookies as they are now.
             debug!("API config being fetched while dropping it ({why})");
         }
+    }
+
+    /// Fetch the config again now: another account is in use. Waits for a
+    /// running fetch, which may still have read the last account's cookies.
+    pub async fn refresh(&self) -> Result<(String, String), String> {
+        self.config.lock().await.take();
+        self.identity().await
+    }
+
+    /// Who requests act as: the Google login's number and the brand
+    /// account's page ID (empty for the main account).
+    pub async fn identity(&self) -> Result<(String, String), String> {
+        let config = self.config().await?;
+        Ok((config.session_index.clone(), config.page_id.clone()))
+    }
+
+    /// The accounts to choose from: the main one and its brand accounts.
+    /// YouTube Music's own "Switch account" asks this address, which is
+    /// outside /youtubei/v1. Sent without the page ID, as the main account:
+    /// the whole list is only sure to come back that way.
+    pub async fn account_switcher(&self) -> Result<Value, String> {
+        let config = self.config().await?;
+        let cookies = self.cookies().await;
+        let auth = cookies.authorization().ok_or("no sign-in cookies")?;
+        let response = self
+            .http
+            .get(format!("{ORIGIN}/getAccountSwitcherEndpoint"))
+            .header("X-Origin", ORIGIN)
+            .header("Referer", format!("{ORIGIN}/"))
+            .header("Accept-Language", accept_language())
+            .header("X-Goog-AuthUser", config.session_index.as_str())
+            .header("Cookie", cookies.header.as_str())
+            .header("Authorization", auth)
+            .send()
+            .await
+            .map_err(|e| format!("couldn't reach YouTube Music: {e}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("YouTube Music answered HTTP {status}"));
+        }
+        let text = response.text().await.map_err(|e| format!("the answer broke off: {e}"))?;
+        serde_json::from_str(without_guard(&text)).map_err(|e| format!("not JSON: {e}"))
     }
 
     /// POST /youtubei/v1/<endpoint>. `endpoint` is always one of ours
@@ -145,6 +189,11 @@ impl Api {
             .header("X-Youtube-Client-Version", config.client_version.as_str());
         if !config.visitor.is_empty() {
             request = request.header("X-Goog-Visitor-Id", config.visitor.as_str());
+        }
+        // Without this YouTube answers as the main account, whichever brand
+        // account the cookies are switched to.
+        if !config.page_id.is_empty() {
+            request = request.header("X-Goog-PageId", config.page_id.as_str());
         }
         if !cookies.header.is_empty() {
             request = request.header("Cookie", cookies.header.as_str());
@@ -249,21 +298,24 @@ impl Api {
                 .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
                 .unwrap_or_else(|| default.to_string())
         };
-        let Some(context) = cfg.get("INNERTUBE_CONTEXT").cloned() else {
+        let Some(mut context) = cfg.get("INNERTUBE_CONTEXT").cloned() else {
             return Err("no client context in YouTube Music's page".into());
         };
+        let page_id = valid_page_id(number_or_text("DELEGATED_SESSION_ID", ""));
+        act_as(&mut context, &page_id);
         let config = Config {
             api_key: text("INNERTUBE_API_KEY"),
             visitor: text("VISITOR_DATA"),
             client_name: number_or_text("INNERTUBE_CONTEXT_CLIENT_NAME", "67"),
             client_version: text("INNERTUBE_CLIENT_VERSION"),
             session_index: number_or_text("SESSION_INDEX", "0"),
+            page_id,
             signed_in: cfg.get("LOGGED_IN").and_then(Value::as_bool).unwrap_or(false),
             context,
             fetched: Instant::now(),
         };
         crate::note!(
-            "API config fetched in {} ms (read {} KB of the page{}, {} cookies): client {} {}, signed in {}, visitor ID {}",
+            "API config fetched in {} ms (read {} KB of the page{}, {} cookies): client {} {}, signed in {}, brand account {}, visitor ID {}",
             started.elapsed().as_millis(),
             html_kb,
             if whole { ", all of it" } else { ", stopped once the config was in" },
@@ -271,6 +323,7 @@ impl Api {
             text("INNERTUBE_CLIENT_NAME"),
             config.client_version,
             config.signed_in,
+            !config.page_id.is_empty(),
             !config.visitor.is_empty()
         );
         if config.client_version.is_empty() {
@@ -337,6 +390,30 @@ impl Api {
         let pairs = matching.into_iter().filter(|(_, n, _)| seen.insert(n.clone())).map(|(_, n, v)| (n, v)).collect();
         Some(Cookies::new(pairs))
     }
+}
+
+/// A page ID is only digits; anything else counts as none.
+fn valid_page_id(id: String) -> String {
+    if id.chars().all(|c| c.is_ascii_digit()) { id } else { String::new() }
+}
+
+/// Names the brand account in the client context, as YouTube Music's page
+/// does next to the X-Goog-PageId header.
+fn act_as(context: &mut Value, page_id: &str) {
+    if page_id.is_empty() {
+        return;
+    }
+    if let Some(context) = context.as_object_mut() {
+        let user = context.entry("user").or_insert_with(|| Value::Object(Map::new()));
+        if let Some(user) = user.as_object_mut() {
+            user.insert("onBehalfOfUser".into(), page_id.into());
+        }
+    }
+}
+
+/// Some of YouTube's JSON starts with `)]}'`, so it can't run as a script.
+fn without_guard(text: &str) -> &str {
+    text.trim_start().strip_prefix(")]}'").unwrap_or(text)
 }
 
 /// Whether a cookie set for `domain` (".youtube.com" or "music.youtube.com")
@@ -490,6 +567,24 @@ mod tests {
         assert_eq!(cfg["B"], "x});");
         assert_eq!(cfg["INNERTUBE_API_KEY"], "k");
         assert!(cfg.get("C").is_none());
+    }
+
+    #[test]
+    fn a_brand_account_is_named_in_the_context() {
+        let mut context = serde_json::json!({ "client": {}, "user": { "lockedSafetyMode": false } });
+        act_as(&mut context, "123");
+        assert_eq!(context["user"], serde_json::json!({ "lockedSafetyMode": false, "onBehalfOfUser": "123" }));
+        let mut main = serde_json::json!({ "client": {} });
+        act_as(&mut main, "");
+        assert_eq!(main, serde_json::json!({ "client": {} }));
+        assert_eq!(valid_page_id("123".into()), "123");
+        assert_eq!(valid_page_id("null".into()), "");
+    }
+
+    #[test]
+    fn the_guard_before_json_is_dropped() {
+        assert_eq!(without_guard(")]}'\n{}").trim(), "{}");
+        assert_eq!(without_guard("{}"), "{}");
     }
 
     #[test]

@@ -6,6 +6,7 @@
  *   queue          the engine's queue changed (src/music.rs Queue): Up next
  *   engine-status  { status: "loading" | "ready", signedIn: bool | null }
  *                  (signedIn comes from the API config first, then the engine page)
+ *   account-changed  switched to another account (still signed in)
  * Music data comes from browse / browse_more (src/music.rs shapes: Page,
  * Shelf, Item) and play starts something in the hidden engine.
  *   log-line       a new console line (debug builds only)
@@ -663,8 +664,20 @@ function openDropdownMenu(sel, btn) {
 
 /* ================================================================ account
    Bottom of the sidebar: nothing until the engine knows, then a Sign in
-   button, or your photo and name (from account/account_menu, app.rs) with a Sign out menu. */
+   button, or your photo. Clicking it opens a menu with your name (from
+   account/account_menu, app.rs), the accounts to switch to and Sign out.
+   Without brand accounts there's nothing to switch to, so that part is left out. */
 let account = null;
+let switchingAccount = false;
+
+/** The account's photo in `el`, or the first letter of its name without one (yet). */
+function paintPhoto(el, src, name) {
+  if ((el.dataset.src || "") !== src) {
+    el.dataset.src = src;
+    el.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
+  }
+  el.textContent = src ? "" : name.trim().charAt(0).toUpperCase();
+}
 
 function renderAccount() {
   const known = engine.signedIn !== null;
@@ -676,14 +689,37 @@ function renderAccount() {
   const name = account?.name || "Your account";
   $("#me-name").textContent = name;
   $("#me-handle").textContent = account?.handle || "";
-  const photo = $("#me-photo");
-  const src = account?.photo || "";
-  if (photo.dataset.src !== src) {
-    photo.dataset.src = src;
-    photo.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
+  [$("#me-photo"), $("#me-menu-photo")].forEach((el) => paintPhoto(el, account?.photo || "", name));
+
+  const others = account?.others || [];
+  $("#me-others").hidden = !others.length;
+  $("#me-list").replaceChildren(...others.map((other) => {
+    const photo = h("span", { class: "me-photo" });
+    paintPhoto(photo, other.photo, other.name);
+    return h("button", { class: "me-row", title: `Switch to ${other.name}`, disabled: switchingAccount, onclick: () => switchAccount(other) },
+      photo,
+      h("span", { class: "me-text" },
+        h("span", { class: "me-name" }, other.name),
+        other.handle ? h("span", { class: "me-handle" }, other.handle) : null));
+  }));
+}
+
+/** To a brand account or back to the main one. The engine reloads for it, so the music stops. */
+async function switchAccount(to) {
+  if (switchingAccount) return;
+  switchingAccount = true;
+  closeAccountMenu();
+  renderAccount();
+  toast(`Switching to ${to.name}…`);
+  try {
+    await invoke("switch_account", { authuser: to.authuser, pageId: to.pageId });
+    toast(`Switched to ${to.name}`);
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    switchingAccount = false;
+    renderAccount();
   }
-  // No photo (yet): the first letter of the name.
-  photo.textContent = src ? "" : name.trim().charAt(0).toUpperCase();
 }
 
 function closeAccountMenu() {
@@ -1336,7 +1372,11 @@ function wireMusic() {
 /** Signed in or out (not the first time it's known): reload what's on screen. */
 function engineChanged(previous) {
   const signInChanged = previous.signedIn !== null && engine.signedIn !== null && previous.signedIn !== engine.signedIn;
-  if (!signInChanged) return;
+  if (signInChanged) reloadFeeds();
+}
+
+/** Another account, or none: what's loaded is the last one's. */
+function reloadFeeds() {
   Object.values(FEEDS).forEach((f) => { f.loaded = false; f.params = null; f.target = null; });
   if (FEEDS[currentPage] && !views.length) loadFeed(currentPage, true);
 }
@@ -2965,6 +3005,7 @@ async function start() {
     if (previous.signedIn !== engine.signedIn) resetYtSettings();
   };
   await listen("engine-status", (e) => setEngine(e.payload));
+  await listen("account-changed", () => { reloadFeeds(); resetYtSettings(); });
   setEngine(await invoke("engine_status"));
   placeIndicator(false);
   dlog(`start-up done at ${ms()} ms`);

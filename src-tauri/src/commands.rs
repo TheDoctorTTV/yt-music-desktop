@@ -382,6 +382,13 @@ pub async fn sign_out(app: AppHandle) -> Result<(), String> {
     account::sign_out(&app).map_err(|e| e.to_string())
 }
 
+/// Switches to another account of the sidebar's menu (the main one or a
+/// brand account). Answers once YouTube has switched.
+#[tauri::command]
+pub async fn switch_account(hub: State<'_, Arc<Hub>>, authuser: String, page_id: String) -> Result<(), String> {
+    hub.switch_account(&authuser, &page_id).await
+}
+
 /// Open a web link (About page, GitHub) in the user's browser.
 #[tauri::command]
 pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {

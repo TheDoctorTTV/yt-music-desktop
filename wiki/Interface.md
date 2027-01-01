@@ -38,8 +38,12 @@ data and plays music is in [How it works](How-it-works).
   what you played, a shelf per day, drawn as one column of songs. It needs
   an account, so signed out it shows a Sign in button instead of asking.
 - **Account:** the bottom of the sidebar shows Sign in, or once signed in
-  your photo and name with a Sign out menu, from the `account/account_menu`
-  API call (the one YouTube Music's own account menu makes).
+  only your photo. Clicking it opens a menu with the name and handle of the
+  account in use, from the `account/account_menu` API call (the one YouTube
+  Music's own account menu makes), and Sign out. If the Google account has
+  brand accounts, they're listed there too; clicking one switches to it, and
+  the main account is then in the list to switch back. See
+  [Brand accounts](How-it-works#brand-accounts).
 - **Wide screens:** pages keep to a centred column at most 1320 px wide,
   instead of stretching rows of covers across the window. `music.rs` turns YouTube's large JSON into small shapes
   (Page → Shelf → Item) for the UI; only it and
