@@ -1,29 +1,34 @@
-# Local source snapshot is produced by ./build.sh; no Git commit is required.
+# Used by the arch job in .github/workflows/release.yml, which fills in pkgver
+# and makes the source archive from the checkout (so there's no checksum).
 pkgname=yt-music-desktop
-pkgver=1.2.0
+pkgver=0
 pkgrel=1
-pkgdesc='YouTube Music desktop player with Qt WebEngine and native MPRIS artwork'
+pkgdesc='Unofficial YouTube Music desktop app with media controls, synced lyrics and Discord Rich Presence'
 arch=('x86_64')
 url='https://github.com/TheDoctorTTV/yt-music-desktop'
-# This repository has not declared a license; do not invent a license grant.
-depends=('glibc' 'gcc-libs' 'qt6-base>=6.8' 'qt6-webengine>=6.8' 'qt6-wayland>=6.8')
-makedepends=('cmake')
+license=('GPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'gst-plugins-base' 'gst-plugins-good' 'gst-plugins-bad' 'gst-libav' 'polkit')
+makedepends=('cargo')
 conflicts=('youtube-music-desktop')
 replaces=('youtube-music-desktop=0.4.0-1' 'youtube-music-desktop=1.0.0-1')
-options=('!debug')
-source=('youtube-music-desktop-source.tar.gz')
-# build.sh replaces this with the checksum of the freshly created local snapshot.
+options=('!debug' '!lto')
+source=('yt-music-desktop-source.tar.gz')
 sha256sums=('SKIP')
 
 build() {
-  cmake -S "$srcdir/youtube-music-desktop" -B "$srcdir/build" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX=/usr \
-    -DCMAKE_INSTALL_LIBDIR=lib \
-    -DBUILD_TESTING=OFF
-  cmake --build "$srcdir/build" --parallel "${BUILD_JOBS:-4}"
+  cd "$srcdir/yt-music-desktop/src-tauri"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --features tauri/custom-protocol
 }
 
 package() {
-  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  cd "$srcdir/yt-music-desktop"
+  install -Dm755 "$srcdir/target/release/youtube-music-desktop" "$pkgdir/usr/bin/youtube-music-desktop"
+  install -Dm644 packaging/net.thedoctorttv.ytmusicdesktop.desktop \
+    "$pkgdir/usr/share/applications/net.thedoctorttv.ytmusicdesktop.desktop"
+  # Switches the update repository (Settings → General), and its password prompt.
+  install -Dm755 packaging/linux/set-channel "$pkgdir/usr/lib/yt-music-desktop/set-channel"
+  install -Dm644 packaging/linux/net.thedoctorttv.ytmusicdesktop.policy \
+    "$pkgdir/usr/share/polkit-1/actions/net.thedoctorttv.ytmusicdesktop.policy"
+  install -Dm644 icons/youtubemusic.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/net.thedoctorttv.ytmusicdesktop.png"
 }

@@ -1,0 +1,91 @@
+[package]
+authors = ["TheDoctorTTV"]
+description = "Unofficial YouTube Music desktop app"
+edition = "2021"
+license = "GPL-3.0-only"
+name = "youtube-music-desktop"
+version = "2.0.0-rc4"
+
+[package.metadata]
+# Read by .github/workflows/release.yml: true -> GitHub pre-release, false -> latest.
+prerelease = true
+
+[features]
+# Debug builds: the Debug page (console, info, engine controls) and full
+# logging. Turned on with --features debug-page.
+debug-page = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "gzip",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tokio = { version = "1", features = [
+    "sync",
+    "time",
+    "macros",
+    "rt-multi-thread",
+] }
+regex = "1"
+# The Save dialog of the Debug page: the desktop's own (its portal on Linux).
+# Not tauri-plugin-dialog: that also replaces alert() and confirm() in
+# YouTube's page.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+# SAPISIDHASH for signed-in API requests (api.rs).
+sha1_smol = "1"
+# Lyrics (lyrics.rs): comparing titles and lines.
+unicode-normalization = "0.1"
+
+# Windows media controls (smtc.rs): SystemMediaTransportControls for the
+# main window.
+[target.'cfg(windows)'.dependencies]
+souvlaki = "0.9"
+# Clicking YouTube's skip button in the hidden page (click.rs). Same versions
+# as Tauri's own.
+webview2-com = "0.39"
+# The tray icon (tray.rs). Only here: Linux has ksni for it.
+tauri = { version = "2", features = ["tray-icon"] }
+# Start with Windows (autostart.rs).
+winreg = "0.56"
+windows-core = "0.62"
+
+# MPRIS media controls and their artwork cache (mpris.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+# Default features (async-io): zbus runs its own executor thread, which also
+# suits tauri-plugin-single-instance's use of zbus. Don't add "tokio".
+zbus = "5"
+# The tray icon (tray.rs), as in the SmartHome app: StatusNotifierItem over
+# D-Bus. Tauri's own needs libappindicator, which never reports left clicks.
+ksni = { version = "0.3.7", default-features = false, features = [
+    "async-io",
+    "blocking",
+] }
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "webp",
+] }
+sha2 = "0.10"
+# The engine's web view settings (no GPU drawing for the hidden page, app.rs).
+# Same major version and feature as Tauri's own, so no second copy is built.
+webkit2gtk = { version = "3", features = ["v2_40"] }
+# Clicking YouTube's skip button in the hidden page (click.rs). Same version
+# as Tauri's own.
+gtk = "0.19"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
