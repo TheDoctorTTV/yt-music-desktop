@@ -37,13 +37,34 @@ data and plays music is in [How it works](How-it-works).
 - **History** (sidebar, under Explore) is the `browse` page `FEmusic_history`:
   what you played, a shelf per day, drawn as one column of songs. It needs
   an account, so signed out it shows a Sign in button instead of asking.
-- **Account:** the bottom of the sidebar shows Sign in, or once signed in
-  only your photo. Clicking it opens a menu with the name and handle of the
-  account in use, from the `account/account_menu` API call (the one YouTube
-  Music's own account menu makes), and Sign out. If the Google account has
-  brand accounts, they're listed there too; clicking one switches to it, and
-  the main account is then in the list to switch back. See
-  [Brand accounts](How-it-works#brand-accounts).
+- **Sidebar:** only the music pages. The ☰ button left of the logo collapses it
+  to just their icons, with the names as tooltips. That's kept in the page's
+  `localStorage`, which `index.html`'s `<head>` reads before the first frame
+  (`data-collapsed` on `<html>`, `wireSidebar` in `app.js`).
+- **Profile menu:** the bottom of the sidebar shows only your photo, or a
+  person and Sign in while signed out. Clicking it opens a menu:
+
+  ```
+  ┌────────────────────┐
+  │ (photo) Name       │   the account in use, or Sign in
+  │         @handle    │
+  ├────────────────────┤  ┌─────────────────┐
+  │ Switch profile   › │─►│ (photo) Brand   │   only with brand accounts
+  │ Plugins            │  │ (photo) Brand 2 │
+  │ Settings           │  └─────────────────┘
+  │ About              │
+  │ Debug              │   only when it's on
+  ├────────────────────┤
+  │ Sign out           │
+  └────────────────────┘
+  ```
+
+  The name and handle come from the `account/account_menu` API call (the one
+  YouTube Music's own account menu makes). Clicking a profile switches to it,
+  and the main account is then in the list to switch back. See
+  [Brand accounts](How-it-works#brand-accounts). While one of the menu's pages
+  is open, the ring around your photo has the accent colour. Both menus are
+  outside `.app` in `index.html`, because the sidebar would cut them off.
 - **Wide screens:** pages keep to a centred column at most 1320 px wide,
   instead of stretching rows of covers across the window. `music.rs` turns YouTube's large JSON into small shapes
   (Page → Shelf → Item) for the UI; only it and
@@ -141,8 +162,10 @@ data and plays music is in [How it works](How-it-works).
 - The Settings page uses the SmartHome app's layout: a centred title and
   collapsible cards (Theme; General with the sidebar side, Discord Rich
   Presence, Pre-release updates, the tray and startup; YouTube Music, when signed in;
-  Accessibility). A switch's explanation is a tooltip
-  (`data-tip` on its label, drawn by `style.css`). Cards slide open and shut
+  Accessibility). A card's settings are one above the other at any window size,
+  with dropdowns 300 px wide (`.set-list`), so resizing moves nothing. A
+  switch's explanation is a tooltip (`data-tip` on its label, drawn by
+  `style.css`); under YouTube Music it's YouTube's own text. Cards slide open and shut
   and remember which are open; the Sidebar dropdown is the same themed dropdown. Reduced motion turns the
   animations off.
 - **Accessibility** (a Settings card): Reduce motion ([Animations](#animations)), and **Reduce

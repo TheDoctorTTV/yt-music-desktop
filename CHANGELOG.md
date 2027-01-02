@@ -5,6 +5,26 @@ Each `## [<version>]` section becomes the notes of the GitHub release tagged
 `[Unreleased]`; at release time rename it to the version and date, and add a
 new empty `[Unreleased]` above it.
 
+## [2.0.0-rc4] - [2027-1-2]
+
+### Added
+- A ☰ button next to the logo collapses the sidebar to just its icons. It stays
+  that way the next time you open the app.
+
+### Changed
+- Plugins, Settings, About and Debug moved from the sidebar to the menu on your
+  profile picture. The menu is there when you're signed out too.
+- Switch profile in that menu pops out your other accounts.
+- The sidebar no longer shows the version: it's on About.
+- Settings → YouTube Music: what a switch does is back, as a tooltip when you
+  point at it.
+- Settings → General: the switches are one above the other, as under YouTube
+  Music.
+
+### Fixed
+- Settings → General: the switches and the Sidebar dropdown moved around or
+  changed width when you resized the window.
+
 ## [2.0.0-rc3] - [2027-1-1]
 ### Added
 - OLED theme: a true black background with red accents.

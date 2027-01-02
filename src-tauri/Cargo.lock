@@ -4993,7 +4993,7 @@ dependencies = [
 
 [[package]]
 name = "youtube-music-desktop"
-version = "2.0.0-rc3"
+version = "2.0.0-rc4"
 dependencies = [
  "gtk",
  "hex",

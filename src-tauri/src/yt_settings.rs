@@ -34,14 +34,15 @@ const SHOWN: [&str; 8] = [
     CLEAR_SEARCH,
 ];
 
-/// One setting, as the card draws it. All texts are YouTube's own; its
-/// description of the setting is left out, as the titles say enough.
+/// One setting, as the card draws it. All texts are YouTube's own.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Setting {
     pub id: &'static str,
     /// "switch" (values "on" and "off"), "choice" or "button" (value "run").
     pub kind: &'static str,
     pub title: String,
+    /// What it does, a switch's tooltip. Empty if YouTube doesn't say.
+    pub text: String,
     /// What it's set to now; empty for a button.
     pub value: String,
     pub options: Vec<Choice>,
@@ -159,8 +160,9 @@ fn found(id: &'static str, kind: &'static str, r: &Value, value: String, options
     if options.is_empty() || options.iter().any(|(_, command)| request(command).is_none()) {
         return None;
     }
+    let part = |key: &str| r.get(key).map(text).unwrap_or_default();
     let (options, commands) = options.into_iter().unzip();
-    Some(Found { setting: Setting { id, kind, title: r.get("title").map(text).unwrap_or_default(), value, options }, commands })
+    Some(Found { setting: Setting { id, kind, title: part("title"), text: part("summary"), value, options }, commands })
 }
 
 fn switch(r: &Value) -> Option<Found> {
@@ -314,6 +316,7 @@ mod tests {
                 (CLEAR_SEARCH, "button", ""),
             ]
         );
+        assert_eq!((found[1].setting.text.as_str(), found[3].setting.text.as_str()), ("About it", ""));
         assert_eq!(found[5].setting.title, "Clear watch");
         let confirm = found[5].setting.options[0].confirm.clone().unwrap();
         assert_eq!((confirm.text.as_str(), confirm.yes.as_str()), ("One\n\nTwo", "Yes"));

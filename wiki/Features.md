@@ -110,14 +110,14 @@ music.youtube.com:
 - Show your liked music from YouTube
 - Pause watch history, Pause search history, and clearing either one
 
-The titles and questions are YouTube's own. The rest of YouTube
+The titles, tooltips and questions are YouTube's own. The rest of YouTube
 Music's settings aren't in the app; change those on music.youtube.com. How it
 works: [How it works](How-it-works#youtube-musics-settings).
 
 ## Reporting a problem
 
-1. Open **About** and click the logo seven times. **Debug** appears in the
-   sidebar.
+1. Click your profile picture, open **About** and click the logo seven times.
+   **Debug** appears in the same menu.
 2. If it's about starting the app, close it and open it again: the page stays
    on.
 3. Make the problem happen, then press **Save log…** on the Debug page.

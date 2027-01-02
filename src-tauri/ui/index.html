@@ -9,11 +9,13 @@
        picture hosts the app uses (player::allowed_image_url). -->
   <meta http-equiv="Content-Security-Policy" content="style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://*.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://music.youtube.com/image/ https://www.gstatic.com/music/">
   <title>YouTube Music Desktop</title>
-  <!-- The saved theme and sidebar side (set by app.rs), before anything is
-       drawn. Settings only load later, in app.js. -->
+  <!-- The saved theme and sidebar side (set by app.rs), and whether the
+       sidebar is collapsed (wireSidebar in app.js), before anything is drawn.
+       Settings only load later, in app.js. -->
   <script>
     document.documentElement.dataset.theme = window.__THEME__ || "amethyst";
     document.documentElement.dataset.side = window.__SIDEBAR__ || "left";
+    document.documentElement.toggleAttribute("data-collapsed", localStorage.getItem("sidebar-collapsed") === "1");
   </script>
   <link rel="stylesheet" href="style.css">
   <!-- The CSS of plugins that are on (also from app.rs), after the app's own
@@ -33,48 +35,30 @@
 </head>
 <body>
   <div class="app">
-    <!-- ------------------------------------------------ main sidebar -->
+    <!-- ------------------------------------------------ main sidebar
+         The ☰ button collapses it to just the icons (wireSidebar). -->
     <nav class="nav">
       <div class="brand">
-        <img class="brand-icon" src="icon.png" alt="">
-        <div>
+        <button class="nav-toggle" id="nav-toggle" data-icon="menu" aria-controls="tabs"></button>
+        <div class="brand-logo">
+          <img class="brand-icon" src="icon.png" alt="">
           <div class="brand-name">YT Music</div>
-          <div class="ver" id="version"></div>
         </div>
       </div>
       <div class="tabs" id="tabs">
         <div class="nav-ind" id="nav-ind"></div>
-        <button class="nav-item active" data-page="home"><span class="ni-icon" data-icon="home"></span>Home</button>
-        <button class="nav-item" data-page="explore"><span class="ni-icon" data-icon="compass"></span>Explore</button>
-        <button class="nav-item" data-page="history"><span class="ni-icon" data-icon="history"></span>History</button>
-        <button class="nav-item" data-page="library"><span class="ni-icon" data-icon="bookmark"></span>Library</button>
-        <div class="nav-spacer"></div>
-        <button class="nav-item" data-page="plugins"><span class="ni-icon" data-icon="puzzle"></span>Plugins</button>
-        <button class="nav-item" data-page="settings"><span class="ni-icon" data-icon="settings"></span>Settings</button>
-        <button class="nav-item" data-page="about"><span class="ni-icon" data-icon="info"></span>About</button>
-        <button class="nav-item" data-page="debug" hidden><span class="ni-icon" data-icon="bug"></span>Debug</button>
+        <button class="nav-item active" data-page="home"><span class="ni-icon" data-icon="home"></span><span class="ni-label">Home</span></button>
+        <button class="nav-item" data-page="explore"><span class="ni-icon" data-icon="compass"></span><span class="ni-label">Explore</span></button>
+        <button class="nav-item" data-page="history"><span class="ni-icon" data-icon="history"></span><span class="ni-label">History</span></button>
+        <button class="nav-item" data-page="library"><span class="ni-icon" data-icon="bookmark"></span><span class="ni-label">Library</span></button>
       </div>
-      <!-- Account: a Sign in button, or once signed in your photo; clicking
-           it opens a small menu with who you are, the other accounts to
-           switch to (if there are any) and Sign out. -->
+      <!-- Your photo (a person until you're signed in), which opens the
+           profile menu (#me-menu, below .app), and Sign in while signed out. -->
       <div class="account" id="account">
+        <button class="me-btn" id="me-btn" title="Profile and settings" aria-label="Profile and settings" aria-haspopup="menu" aria-controls="me-menu" aria-expanded="false">
+          <span class="me-photo" id="me-photo" data-icon="user"></span>
+        </button>
         <button class="btn primary sign-in" id="sign-in" hidden>Sign in</button>
-        <div class="me" id="me" hidden>
-          <div class="me-menu" id="me-menu" hidden>
-            <div class="me-row">
-              <span class="me-photo" id="me-menu-photo"></span>
-              <span class="me-text"><span class="me-name" id="me-name"></span><span class="me-handle" id="me-handle"></span></span>
-            </div>
-            <div id="me-others" hidden>
-              <div class="me-label">Switch account</div>
-              <div class="me-list" id="me-list"></div>
-            </div>
-            <button class="btn outline" id="sign-out">Sign out</button>
-          </div>
-          <button class="me-btn" id="me-btn" title="Your account" aria-label="Your account" aria-haspopup="true" aria-expanded="false">
-            <span class="me-photo" id="me-photo"></span>
-          </button>
-        </div>
       </div>
     </nav>
 
@@ -178,19 +162,15 @@
           <details class="card" data-card="general" open>
             <summary><span>General</span></summary>
             <div class="card-body">
-              <div class="form-grid narrow">
+              <div class="set-list">
                 <div class="field"><label for="set-sidebar">Sidebar</label>
                   <div class="select-wrap"><select class="input" id="set-sidebar">
                     <option value="left">Left</option><option value="right">Right</option>
                   </select></div>
                 </div>
-              </div>
-              <div class="checks">
                 <label class="check"><input type="checkbox" id="set-discord"><span></span>Discord Rich Presence</label>
                 <label class="check" data-tip="Pre-releases can't be downgraded in the app. To leave them, turn this off and wait for the next normal release, or install an older version yourself from GitHub."><input type="checkbox" id="set-prerelease"><span></span>Pre-release updates</label>
-              </div>
-              <!-- The tray (tray.rs) and the system's startup list (autostart.rs). -->
-              <div class="checks">
+                <!-- The tray (tray.rs) and the system's startup list (autostart.rs). -->
                 <label class="check"><input type="checkbox" id="set-close-to-tray"><span></span>Close to tray</label>
                 <label class="check"><input type="checkbox" id="set-autostart"><span></span>Start with the system</label>
                 <label class="check"><input type="checkbox" id="set-start-minimized"><span></span>Start minimized</label>
@@ -201,7 +181,7 @@
           </details>
 
           <!-- YouTube Music's own settings (yt_settings.rs), only when signed in.
-               The titles are YouTube's. -->
+               The titles and tooltips are YouTube's. -->
           <details class="card" data-card="yt" id="yt-card" hidden>
             <summary><span>YouTube Music</span></summary>
             <div class="card-body">
@@ -213,7 +193,7 @@
           <details class="card" data-card="accessibility">
             <summary><span>Accessibility</span></summary>
             <div class="card-body">
-              <div class="checks stack">
+              <div class="set-list">
                 <label class="check"><input type="checkbox" id="set-reduce-motion"><span></span>Reduce motion</label>
                 <label class="check"><input type="checkbox" id="set-reduce-transparency"><span></span>Reduce transparency</label>
               </div>
@@ -306,6 +286,25 @@
       </section>
     </main>
   </div>
+
+  <!-- ------------------------------------------------ profile menu
+       Opened with your photo at the bottom of the sidebar: who you are, and
+       the app's own pages. Out here because the sidebar would cut it off.
+       Switch profile (only with other accounts) pops out #me-profiles. -->
+  <div class="me-menu" id="me-menu" role="menu" aria-label="Profile and settings" hidden>
+    <div class="me-row" id="me-who" hidden>
+      <span class="me-photo" id="me-menu-photo"></span>
+      <span class="me-text"><span class="me-name" id="me-name"></span><span class="me-handle" id="me-handle"></span></span>
+    </div>
+    <button class="ctx-item" role="menuitem" id="me-sign-in" hidden><span class="ctx-icon" data-icon="login"></span>Sign in</button>
+    <button class="ctx-item" role="menuitem" id="me-switch" aria-haspopup="menu" aria-controls="me-profiles" aria-expanded="false" hidden><span class="ctx-icon" data-icon="users"></span>Switch profile<span class="ctx-icon me-more" data-icon="chevron-right"></span></button>
+    <button class="ctx-item" role="menuitem" data-page="plugins"><span class="ctx-icon" data-icon="puzzle"></span>Plugins</button>
+    <button class="ctx-item" role="menuitem" data-page="settings"><span class="ctx-icon" data-icon="settings"></span>Settings</button>
+    <button class="ctx-item" role="menuitem" data-page="about"><span class="ctx-icon" data-icon="info"></span>About</button>
+    <button class="ctx-item" role="menuitem" data-page="debug" hidden><span class="ctx-icon" data-icon="bug"></span>Debug</button>
+    <button class="ctx-item me-last" role="menuitem" id="sign-out" hidden><span class="ctx-icon" data-icon="logout"></span>Sign out</button>
+  </div>
+  <div class="me-menu" id="me-profiles" role="menu" aria-label="Switch profile" hidden></div>
 
   <!-- ------------------------------------------------ now playing
        Opened with the player bar's ⌃ button (or its cover): the big cover

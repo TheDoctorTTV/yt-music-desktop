@@ -30,6 +30,10 @@ const ICONS = {
   puzzle: '<path d="M4 7h3a1 1 0 0 0 1 -1v-1a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0 -1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-1a2 2 0 0 0 -4 0v1a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h1a2 2 0 0 0 0 -4h-1a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1"/>',
   settings: '<path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/>',
   info: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/>',
+  menu: '<path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/>', // Tabler's menu-2
+  users: '<path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 19a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M18 15.15a4 4 0 0 1 3 3.85a2 2 0 0 1 -2 2h-1"/>',
+  login: '<path d="M15 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M21 12h-13l3 -3"/><path d="M11 15l-3 -3"/>',
+  logout: '<path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/>',
   bug: '<path d="M9 9v-1a3 3 0 0 1 6 0v1"/><path d="M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3"/><path d="M3 13l4 0"/><path d="M17 13l4 0"/><path d="M12 20l0 -6"/><path d="M4 19l3.35 -2"/><path d="M20 19l-3.35 -2"/><path d="M4 7l3.75 2.4"/><path d="M20 7l-3.75 2.4"/>',
   music: '<path d="M9 18v-12l12 -2v12"/><path d="M6 21a3 3 0 1 0 0 -6a3 3 0 0 0 0 6M18 19a3 3 0 1 0 0 -6a3 3 0 0 0 0 6"/>',
   play: '<path d="M7 4v16l13 -8l-13 -8"/>',
@@ -123,15 +127,17 @@ window.addEventListener("error", (e) => dlog(`error: ${e.message} at ${e.filenam
 window.addEventListener("unhandledrejection", (e) => dlog(`unhandled rejection: ${e.reason}`, "WARN"));
 document.addEventListener("DOMContentLoaded", () => dlog(`DOMContentLoaded at ${ms()} ms`));
 
-/* ================================================================ navigation */
+/* ================================================================ navigation
+   The pages are the [data-page] buttons: the music ones in the sidebar, the
+   app's own (Plugins, Settings, About, Debug) in the profile menu. */
+/** The pill behind the sidebar's active item; gone while a page from the profile menu is open. */
 function placeIndicator(animate = true) {
   const ind = $("#nav-ind");
   const active = $(".nav-item.active");
-  if (!active) return;
+  if (!active) { ind.classList.remove("ready"); return; }
+  if (!ind.classList.contains("ready")) animate = false; // it fades in where it belongs
   if (!animate) ind.style.transition = "none";
   ind.style.top = `${active.offsetTop}px`;
-  ind.style.left = `${active.offsetLeft}px`;
-  ind.style.width = `${active.offsetWidth}px`;
   ind.style.height = `${active.offsetHeight}px`;
   if (!animate) { ind.offsetHeight; ind.style.transition = ""; }
   ind.classList.add("ready");
@@ -140,12 +146,13 @@ function placeIndicator(animate = true) {
 let currentPage = "home";
 
 function showPage(name) {
-  const item = $(`.nav-item[data-page="${name}"]`);
+  const item = $(`[data-page="${name}"]`);
   if (!item || item.hidden) return;
   currentPage = name;
   more = null;
   views.length = 0; // the sidebar always starts fresh, without Back history
-  $$(".nav-item").forEach((b) => b.classList.toggle("active", b === item));
+  $$("[data-page]").forEach((b) => b.classList.toggle("active", b === item));
+  $("#me-btn").classList.toggle("active", $("#me-menu").contains(item));
   showSection(`page-${name}`);
   item.classList.remove("pop"); item.offsetWidth; item.classList.add("pop");
   placeIndicator();
@@ -157,6 +164,26 @@ function showPage(name) {
 function showSection(id) {
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === id));
   $("#main").scrollTop = 0;
+}
+
+/** The ☰ button: the whole sidebar or just its icons. Remembered in
+    localStorage, where index.html's <head> reads it before the first frame. */
+function wireSidebar() {
+  const root = document.documentElement;
+  const button = $("#nav-toggle");
+  const show = () => {
+    const collapsed = root.hasAttribute("data-collapsed");
+    button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-expanded", String(!collapsed));
+    // Without the words, each icon says what it is when you point at it.
+    $$(".nav-item").forEach((b) => { b.title = collapsed ? b.textContent.trim() : ""; });
+  };
+  button.addEventListener("click", () => {
+    localStorage.setItem("sidebar-collapsed", root.toggleAttribute("data-collapsed") ? "1" : "0");
+    show();
+  });
+  show();
 }
 
 /* ================================================================ settings */
@@ -277,14 +304,14 @@ function renderYtSettings() {
       enhanceSelect(select);
       return field;
     }
-    return h("label", { class: "check" },
+    return h("label", { class: "check", "data-tip": s.text || null },
       h("input", { type: "checkbox", checked: now(s) === "on", disabled: !!ytSaving, onchange: (e) => changeYt(s, e.target.checked ? "on" : "off") }),
       h("span"), s.title);
   };
   const buttons = (yt || []).filter((s) => s.kind === "button");
   if (openDropdown && $("#yt-settings").contains(openDropdown.sel)) openDropdown.close(false);
   $("#yt-settings").replaceChildren(...(yt ? [
-    h("div", { class: "yt-list" }, yt.filter((s) => s.kind !== "button").map(row)),
+    h("div", { class: "set-list" }, yt.filter((s) => s.kind !== "button").map(row)),
     buttons.length > 0 && h("div", { class: "row-buttons" }, buttons.map((s) =>
       h("button", { class: "btn outline small", disabled: !!ytSaving, onclick: () => changeYt(s, "run") }, s.title))),
     !yt.length && h("p", { class: "hint" }, "YouTube Music didn't list any settings this app knows."),
@@ -664,40 +691,45 @@ function openDropdownMenu(sel, btn) {
 
 
 /* ================================================================ account
-   Bottom of the sidebar: nothing until the engine knows, then a Sign in
-   button, or your photo. Clicking it opens a menu with your name (from
-   account/account_menu, app.rs), the accounts to switch to and Sign out.
-   Without brand accounts there's nothing to switch to, so that part is left out. */
+   Bottom of the sidebar: your photo, or a person while signed out (with a
+   Sign in button) or not known yet. Clicking it opens the profile menu: your
+   name (from account/account_menu, app.rs), Switch profile, the app's own
+   pages and Sign out. The pages are always there, signed in or not.
+   Switch profile pops out the accounts to switch to; without brand accounts
+   there are none, so it's left out. */
 let account = null;
 let switchingAccount = false;
 
-/** The account's photo in `el`, or the first letter of its name without one (yet). */
+/** The account's photo in `el`, or the first letter of its name without one
+    (yet), or a person without a name. */
 function paintPhoto(el, src, name) {
   if ((el.dataset.src || "") !== src) {
     el.dataset.src = src;
     el.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
   }
+  if (!src && !name) { drawIcon(el, "user"); return; }
+  delete el.dataset.icon;
   el.textContent = src ? "" : name.trim().charAt(0).toUpperCase();
 }
 
 function renderAccount() {
   const known = engine.signedIn !== null;
   const signedIn = engine.signedIn === true;
-  $("#sign-in").hidden = !known || signedIn;
-  $("#me").hidden = !signedIn;
-  if (!signedIn) { closeAccountMenu(); return; }
+  $("#sign-in").hidden = $("#me-sign-in").hidden = !known || signedIn;
+  $("#me-who").hidden = $("#sign-out").hidden = !signedIn;
 
-  const name = account?.name || "Your account";
+  const name = signedIn ? account?.name || "Your account" : "";
   $("#me-name").textContent = name;
-  $("#me-handle").textContent = account?.handle || "";
-  [$("#me-photo"), $("#me-menu-photo")].forEach((el) => paintPhoto(el, account?.photo || "", name));
+  $("#me-handle").textContent = (signedIn && account?.handle) || "";
+  [$("#me-photo"), $("#me-menu-photo")].forEach((el) => paintPhoto(el, (signedIn && account?.photo) || "", name));
 
-  const others = account?.others || [];
-  $("#me-others").hidden = !others.length;
-  $("#me-list").replaceChildren(...others.map((other) => {
+  const others = (signedIn && account?.others) || [];
+  $("#me-switch").hidden = !others.length;
+  if (!others.length) closeProfiles();
+  $("#me-profiles").replaceChildren(...others.map((other) => {
     const photo = h("span", { class: "me-photo" });
     paintPhoto(photo, other.photo, other.name);
-    return h("button", { class: "me-row", title: `Switch to ${other.name}`, disabled: switchingAccount, onclick: () => switchAccount(other) },
+    return h("button", { class: "me-row", role: "menuitem", title: `Switch to ${other.name}`, disabled: switchingAccount, onclick: () => switchAccount(other) },
       photo,
       h("span", { class: "me-text" },
         h("span", { class: "me-name" }, other.name),
@@ -723,22 +755,107 @@ async function switchAccount(to) {
   }
 }
 
+/** Opens the profile menu above your photo, kept inside the window. */
+function openAccountMenu() {
+  const menu = $("#me-menu");
+  const at = $("#me-btn").getBoundingClientRect();
+  menu.hidden = false;
+  menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
+  // Held at the bottom: it grows upwards if the account arrives while it's open.
+  menu.style.bottom = `${innerHeight - at.top + 8}px`;
+  menu.style.maxHeight = `${at.top - 16}px`;
+  $("#me-btn").setAttribute("aria-expanded", "true");
+}
+
 function closeAccountMenu() {
+  closeProfiles();
   $("#me-menu").hidden = true;
   $("#me-btn").setAttribute("aria-expanded", "false");
 }
 
+/** Pops the profiles out beside Switch profile: on the right, or on the left
+    when there's no room (the sidebar on the right). */
+function openProfiles() {
+  const list = $("#me-profiles");
+  if (!list.hidden || $("#me-menu").hidden) return; // the menu may have closed while the hover waited
+  const menu = $("#me-menu").getBoundingClientRect();
+  const row = $("#me-switch").getBoundingClientRect();
+  list.style.maxHeight = `${menu.bottom - 8}px`;
+  list.hidden = false;
+  const right = menu.right + 6;
+  list.style.left = `${right + list.offsetWidth + 8 <= innerWidth ? right : Math.max(8, menu.left - list.offsetWidth - 6)}px`;
+  // Its first profile level with the row, but no lower than the menu.
+  list.style.top = `${Math.max(8, Math.min(row.top - 7, menu.bottom - list.offsetHeight))}px`;
+  $("#me-switch").setAttribute("aria-expanded", "true");
+}
+
+function closeProfiles() {
+  $("#me-profiles").hidden = true;
+  $("#me-switch").setAttribute("aria-expanded", "false");
+}
+
 function wireAccount() {
-  $("#sign-in").addEventListener("click", () => call("sign_in"));
-  $("#me-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const open = $("#me-menu").hidden;
-    $("#me-menu").hidden = !open;
-    $("#me-btn").setAttribute("aria-expanded", String(open));
+  const button = $("#me-btn"), menu = $("#me-menu"), profiles = $("#me-profiles"), switcher = $("#me-switch");
+  const rows = (el) => $$("button", el).filter((b) => !b.hidden && !b.disabled);
+  // A click from the keyboard (detail 0) moves on into what it opened.
+  button.addEventListener("click", (e) => {
+    if (!menu.hidden) { closeAccountMenu(); return; }
+    openAccountMenu();
+    if (!e.detail) rows(menu)[0]?.focus();
   });
+  switcher.addEventListener("click", (e) => {
+    openProfiles();
+    if (!e.detail) rows(profiles)[0]?.focus();
+  });
+  $("#sign-in").addEventListener("click", () => call("sign_in"));
+  $("#me-sign-in").addEventListener("click", () => { closeAccountMenu(); call("sign_in"); });
   $("#sign-out").addEventListener("click", () => { closeAccountMenu(); call("sign_out"); });
-  document.addEventListener("click", (e) => { if (!e.target.closest?.("#me")) closeAccountMenu(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAccountMenu(); });
+  $$("[data-page]", menu).forEach((b) => b.addEventListener("click", closeAccountMenu));
+
+  // Pointing at Switch profile pops the profiles out; pointing at another row
+  // puts them away. Both wait a moment, so crossing a row on the way to the
+  // profiles doesn't close them.
+  let timer = 0;
+  menu.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    clearTimeout(timer);
+    const row = e.target.closest("button");
+    if (row) timer = setTimeout(row === switcher ? openProfiles : closeProfiles, row === switcher ? 120 : 300);
+  });
+  menu.addEventListener("pointerleave", () => { if (profiles.hidden) clearTimeout(timer); });
+  profiles.addEventListener("pointerenter", () => clearTimeout(timer));
+
+  document.addEventListener("pointerdown", (e) => {
+    if (![button, menu, profiles].some((el) => el.contains(e.target))) closeAccountMenu();
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (menu.hidden) return;
+    const inProfiles = profiles.contains(document.activeElement);
+    const take = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      take();
+      const list = rows(inProfiles ? profiles : menu);
+      const at = list.indexOf(document.activeElement);
+      const next = e.key === "ArrowDown" ? at + 1 : (at < 0 ? 0 : at) - 1;
+      list[(next + list.length) % list.length]?.focus();
+    } else if (e.key === "ArrowRight" && document.activeElement === switcher) {
+      take();
+      openProfiles();
+      rows(profiles)[0]?.focus();
+    } else if (inProfiles && (e.key === "ArrowLeft" || e.key === "Escape")) {
+      take();
+      closeProfiles();
+      switcher.focus();
+    } else if (e.key === "Escape") {
+      take();
+      closeAccountMenu();
+      button.focus();
+    } else if (e.key === "Tab") {
+      closeAccountMenu();
+    }
+  }, true);
+  // It's placed for this window size.
+  for (const type of ["resize", "blur"]) window.addEventListener(type, closeAccountMenu);
 }
 
 /* ================================================================ music pages
@@ -2863,25 +2980,23 @@ async function showLogFile() {
 /** There's a Debug page: always in debug builds, else once it's turned on. */
 const debugOn = () => !!info.debug || !!settings.debugPage;
 
-/** Shows the Debug page in the sidebar, and what it has in this build. */
+/** Shows the Debug page in the profile menu, and what it has in this build. */
 async function showDebug() {
   $$("[data-dev]").forEach((el) => { el.hidden = !info.debug; });
   $$("[data-public]").forEach((el) => { el.hidden = !!info.debug; });
   $("#perf-part").hidden = info.os !== "linux"; // perf.rs has no numbers elsewhere
   renderPerf(PERF_LOADING);
-  $('.nav-item[data-page="debug"]').hidden = false;
-  placeIndicator(false);
+  $('[data-page="debug"]').hidden = false;
   if (info.debug) showLogFile();
   $("#console").replaceChildren();
   appendConsole(await invoke("debug_logs", { limit: consoleLines() }));
 }
 
 function hideDebug() {
-  $('.nav-item[data-page="debug"]').hidden = true;
+  $('[data-page="debug"]').hidden = true;
   $("#console").replaceChildren();
   $("#perf").replaceChildren();
   if (currentPage === "debug") showPage("about");
-  placeIndicator(false);
 }
 
 /** Release builds: turns the page on or off, and remembers it. */
@@ -2894,7 +3009,7 @@ async function setDebugPage(on) {
   }
   settings.debugPage = on;
   if (on) await showDebug(); else hideDebug();
-  toast(on ? "The Debug page is on. It's in the sidebar." : "The Debug page is off");
+  toast(on ? "The Debug page is on. Click your profile picture to open it." : "The Debug page is off");
 }
 
 /** Seven clicks on About's logo turn the Debug page on, as Android does it. */
@@ -2959,6 +3074,7 @@ async function wireDebug() {
 /* ================================================================ start */
 async function start() {
   drawIcons();
+  wireSidebar();
   buildThemeGrid();
 
   // Commands fail until the backend's setup is done, and on Windows this
@@ -2966,7 +3082,7 @@ async function start() {
   await invoke("wait_ready");
   dlog(`backend ready at ${ms()} ms`);
 
-  $$(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
+  $$("[data-page]").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
   window.addEventListener("resize", () => placeIndicator(false));
   wireAccount();
   $$("[data-link]").forEach((b) => b.addEventListener("click", () => call("open_external", { url: b.dataset.link })));
@@ -2984,7 +3100,6 @@ async function start() {
 
   info = await invoke("app_info");
   dlog(`app_info answered at ${ms()} ms`);
-  $("#version").textContent = `v${info.version}${info.debug ? " · debug" : ""}`;
   renderAbout();
   settings = await invoke("get_settings");
   applySettings();

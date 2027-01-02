@@ -3,7 +3,8 @@ later.
 
 ## Install a plugin
 
-1. In the app, open **Plugins** in the sidebar, then **Open plugins folder**.
+1. In the app, click your profile picture and open **Plugins**, then **Open
+   plugins folder**.
 2. Put the plugin's folder in there. `plugin.json` must be directly inside it.
 3. Go back to the app and switch the plugin on.
 

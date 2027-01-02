@@ -68,7 +68,7 @@ always have the page below instead.
 to either `cargo tauri build` command under [Building](Building); it lands in the same
 place as the release build. The Cargo feature `debug-page` gives it:
 
-- a **Debug page** in the sidebar: buttons to show or reload the hidden
+- a **Debug page** in the profile menu: buttons to show or reload the hidden
   engine window, and the **Console** (live log, Copy all). There's no
   separate info panel: everything is in the log. The engine window is never
   destroyed: its close button only hides it again (playback and the API

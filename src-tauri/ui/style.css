@@ -60,44 +60,57 @@ html[data-side="right"] .app { flex-direction: row-reverse; }
 /* ------------------------------------------------------------ sidebar */
 .nav {
   width: 220px; flex: none; background: var(--deep); border-right: 1px solid var(--line);
-  display: flex; flex-direction: column; padding: 22px 14px 16px; overflow-y: auto;
+  display: flex; flex-direction: column; padding: 22px 14px 16px; overflow: hidden auto;
+  transition: width .24s cubic-bezier(.2,.9,.25,1);
 }
+/* Collapsed to the icons: as wide as an icon with its padding, so the icons
+   stay where they are and only the words go. */
+html[data-collapsed] .nav { width: 77px; }
 html[data-side="right"] .nav { border-right: 0; border-left: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 22px; }
-.brand-icon { width: 44px; height: 44px; flex: none; object-fit: contain; }
-.brand-name { font-size: 15px; font-weight: 600; line-height: 1.2; }
-.ver { font-size: 11px; color: var(--muted); }
+.brand { display: flex; align-items: center; padding: 0 0 22px 4px; }
+.nav-toggle {
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s;
+}
+.nav-toggle:hover { background: rgba(255,255,255,.09); color: #fff; }
+.brand-logo { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; height: 44px; transition: opacity .18s; }
+.brand-icon { width: 38px; height: 38px; flex: none; margin: 0 10px 0 6px; object-fit: contain; }
+.brand-name { font-size: 15px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+html[data-collapsed] :is(.brand-logo, .ni-label) { opacity: 0; }
 
 .tabs { flex: 1; display: flex; flex-direction: column; gap: 6px; position: relative; }
-.nav-spacer { flex: 1; min-height: 16px; }
 .nav-item {
   position: relative; z-index: 1;
-  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px;
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px; overflow: hidden; white-space: nowrap;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--muted);
   font-size: 13.5px; cursor: pointer; text-align: left; transition: background .15s, color .25s;
 }
 .nav-item:hover { background: rgba(255,255,255,.06); color: var(--text); }
 .nav-item.active, .nav-item.active:hover { background: transparent; color: #fff; }
-/* Sliding accent pill behind the active item (placeIndicator in app.js). */
+/* Sliding accent pill behind the active item (placeIndicator in app.js). As
+   wide as the items, so it follows the sidebar when it collapses. */
 .nav-ind {
-  position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0;
+  position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 0;
   border-radius: var(--radius); background: var(--accent); box-shadow: var(--shadow);
   pointer-events: none; opacity: 0;
-  transition: top .28s cubic-bezier(.3,1.3,.5,1), height .28s, width .28s, opacity .2s;
+  transition: top .28s cubic-bezier(.3,1.3,.5,1), height .28s, opacity .2s;
 }
 .nav-ind.ready { opacity: 1; }
 .nav-item.pop .ni-icon svg { animation: ni-pop .45s cubic-bezier(.3,1.6,.5,1); }
 @keyframes ni-pop { 0% { transform: scale(.8); } 60% { transform: scale(1.12); } 100% { transform: none; } }
-.ni-icon { display: grid; place-items: center; }
+.ni-icon { display: grid; place-items: center; flex: none; }
+.ni-label { transition: opacity .18s; }
 
-.account { padding: 14px 0 0; border-top: 1px solid var(--line); margin-top: 12px; }
-.account .sign-in { width: 100%; height: 38px; font-size: 13.5px; }
-.me { position: relative; }
-/* Only your photo; the ring shows it's a button. */
+.account { display: flex; align-items: center; gap: 10px; padding-top: 16px; }
+.account .sign-in { flex: 1; min-width: 0; height: 38px; padding: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; }
+html[data-collapsed] .account .sign-in { display: none; }
+/* Only your photo; the ring shows it's a button, and turns to the accent
+   while one of its menu's pages is open. */
 .me-btn {
-  display: block; margin-left: 3px; padding: 3px; border: 0; border-radius: 50%; background: transparent;
+  display: block; flex: none; margin-left: 4px; padding: 3px; border: 0; border-radius: 50%; background: transparent;
   cursor: pointer; transition: background .15s;
 }
+.me-btn.active { background: var(--accent); }
 .me-btn:hover, .me-btn[aria-expanded="true"] { background: rgba(255,255,255,.18); }
 .me-photo {
   width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--accent2) center / cover no-repeat;
@@ -107,22 +120,27 @@ html[data-side="right"] .nav { border-right: 0; border-left: 1px solid var(--lin
 .me-name, .me-handle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me-name { font-size: 13px; font-weight: 600; }
 .me-handle { font-size: 11px; color: var(--muted); }
-/* The menu opens above the button, like a small card. */
+/* The profile menu and the profiles that pop out of it: small cards, placed
+   by app.js (openAccountMenu, openProfiles). Their rows are .ctx-item, as in
+   the right-click menu. */
 .me-menu {
-  position: absolute; z-index: 10; left: 0; right: 0; bottom: calc(100% + 8px); padding: 10px; border-radius: 16px;
+  position: fixed; z-index: 30; width: 236px; padding: 6px; border-radius: 16px; overflow-y: auto; overscroll-behavior: contain;
   background: var(--tile); border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(0,0,0,.45);
   animation: fade .15s ease;
 }
-.me-menu .btn { width: 100%; }
-.me-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 4px 12px; text-align: left; }
-.me-label { padding: 10px 4px 4px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
-.me-list { max-height: 176px; overflow-y: auto; margin-bottom: 10px; }
+.me-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; text-align: left; }
+#me-who { padding-bottom: 12px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 button.me-row {
-  padding: 5px 4px; border: 0; border-radius: var(--radius); background: transparent; color: inherit;
-  cursor: pointer; transition: background .15s;
+  border: 0; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; transition: background .12s;
 }
-button.me-row:hover { background: rgba(255,255,255,.07); }
+button.me-row:hover, button.me-row:focus-visible { background: rgba(255,255,255,.09); outline: none; }
 button.me-row:disabled { opacity: .55; cursor: default; }
+.me-more { margin-left: auto; }
+.me-menu .ctx-item.active .ctx-icon { color: color-mix(in srgb, var(--accent) 55%, #fff); }
+.me-menu .ctx-item.active, .me-menu .ctx-item[aria-expanded="true"] { background: rgba(255,255,255,.09); color: #fff; }
+/* Sign out, apart from the rest: the line is drawn in the gap above it. */
+.me-last { position: relative; margin-top: 13px; }
+.me-last::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 1px; background: var(--line); }
 
 /* ------------------------------------------------------------ pages */
 main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 40px 40px; }
@@ -420,10 +438,6 @@ main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 40px 40px; }
 }
 
 /* Round check boxes and radio buttons (template style). */
-.checks { display: flex; flex-wrap: wrap; gap: 14px 28px; }
-/* A switch with a line explaining it underneath (Accessibility). */
-/* Switches one above the other (Accessibility), with room between them. */
-.checks.stack { flex-direction: column; gap: 14px; }
 .check { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; cursor: pointer; }
 .check input { display: none; }
 .check:has(input:disabled) { opacity: .5; cursor: default; }
@@ -436,8 +450,6 @@ main { flex: 1; min-width: 0; overflow-y: auto; padding: 0 40px 40px; }
   opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s;
 }
 .check[data-tip]:hover::before { opacity: 1; visibility: visible; transition-delay: .3s; }
-/* Narrow windows: so the last switch's fits beside the edge. */
-@media (max-width: 920px) { .check[data-tip]::before { width: 200px; } }
 /* Dimmed part by part, so the explanation stays readable. */
 .check[data-tip]:has(input:disabled) { opacity: 1; color: var(--faint); }
 .check[data-tip]:has(input:disabled) span { opacity: .5; }
@@ -476,14 +488,15 @@ details.card.closing > summary::after { transform: rotate(45deg) translateY(-2px
 details.card > summary:hover::after { border-color: #fff; }
 details.card .sum-val { font-weight: 400; font-size: 12px; color: var(--muted); }
 details.card .card-body { padding: 2px 18px 18px; }
-details.card .card-body > .checks:first-child, details.card .card-body > .form-grid:first-child { margin-top: 4px; }
-details.card .card-body > * + .checks { margin-top: 18px; }
 
-/* YouTube Music's own settings: a dropdown, then the switches. */
+/* A card's settings, one above the other at any window size. A dropdown keeps
+   its width, and a switch is only as wide as its words. */
+.set-list { display: flex; flex-direction: column; gap: 16px; }
+.set-list .field { max-width: 300px; }
+.set-list .check { align-self: flex-start; }
+.set-list + .row-buttons { margin-top: 18px; }
+details.card .card-body > .set-list:first-child { margin-top: 4px; }
 .yt-where { margin: 0 0 16px; }
-.yt-list { display: flex; flex-direction: column; gap: 16px; }
-.yt-list .field { max-width: 300px; }
-.yt-list + .row-buttons { margin-top: 18px; }
 
 /* The Plugins page: a warning that's always there, then the list. */
 .plugin-warning { display: flex; gap: 12px; margin-bottom: 14px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--warn) 9%, var(--deep)); }
@@ -516,8 +529,6 @@ details.card .card-body > * + .checks { margin-top: 18px; }
 
 /* Inputs and themed dropdowns (enhanceSelect in app.js). The real <select>
    stays, invisible and untouchable, under the .dd-btn that replaces it. */
-.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 22px; }
-.form-grid.narrow { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); max-width: 640px; }
 .field label { display: block; font-size: 12px; margin-bottom: 6px; }
 .input {
   width: 100%; height: 30px; border: 0; outline: none; border-radius: var(--radius); color: #fff;

@@ -243,7 +243,7 @@ plugins/<id>/ ─► plugins.rs ─┬─ style.css ─► main window, after ui
                              └─ page.js ───► engine, before YouTube Music's scripts
 ```
 
-- **The Plugins page** (sidebar, above Settings) lists them with their
+- **The Plugins page** (profile menu, above Settings) lists them with their
   switches. The warning at its top is always there, because the app can limit
   plugins but not check them. Switching on a page script asks as well.
 - **Settings:** `plugins` in settings.json lists the ones that are on, and
